@@ -1,0 +1,357 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account",
+      "description": "Authenticated user account metadata synced on Google sign-in.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user ID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "User display name."
+        },
+        "countryCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4,
+          "pattern": "^[A-Z]{2,4}$",
+          "description": "ISO country code selected during onboarding."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account record was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "countryCode", "createdAt", "updatedAt"]
+    },
+    "UploadedMedia": {
+      "title": "Uploaded Media",
+      "description": "Any video, reel, gaming clip, trailer, Agasobanuye item, or music upload published from the dashboard.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "trailer",
+            "agasobanuye",
+            "reel",
+            "music_video",
+            "music_audio",
+            "gaming",
+            "sports_player",
+            "news"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "year": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "downloadUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "qualityBadge": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "duration": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "videoType": {
+          "type": "string",
+          "enum": ["Filme gusa", "Serie gusa"]
+        },
+        "artistName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "albumName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "translatorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "movieAddress": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "friends"]
+        },
+        "reelFilter": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "reelSpeed": {
+          "type": "number"
+        },
+        "reelOverlayText": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "reelSoundTitle": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "reelMirrored": {
+          "type": "boolean"
+        },
+        "reelRotationDeg": {
+          "type": "number"
+        },
+        "reelTrimStart": {
+          "type": "number"
+        },
+        "reelTrimEnd": {
+          "type": "number"
+        },
+        "reelAllowComments": {
+          "type": "boolean"
+        },
+        "reelAllowReposts": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "creatorName",
+        "kind",
+        "title",
+        "category",
+        "year",
+        "description",
+        "thumbnailUrl",
+        "mediaUrl",
+        "downloadUrl",
+        "qualityBadge",
+        "duration",
+        "videoType",
+        "artistName",
+        "albumName",
+        "translatorName",
+        "movieAddress",
+        "visibility",
+        "reelFilter",
+        "reelSpeed",
+        "reelOverlayText",
+        "reelSoundTitle",
+        "reelMirrored",
+        "reelRotationDeg",
+        "reelTrimStart",
+        "reelTrimEnd",
+        "reelAllowComments",
+        "reelAllowReposts",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UploadedEpisode": {
+      "title": "Uploaded Episode",
+      "description": "Individual episode attached to an uploaded series.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "quality": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uploadId",
+        "ownerId",
+        "label",
+        "title",
+        "quality",
+        "mediaUrl",
+        "createdAt"
+      ]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global system configuration locked to Neon Cyberpunk Green and continuous permanent catalog sync.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "systemTheme": { "type": "string", "enum": ["cyberpunk-green"] },
+        "generalSyncMinutes": { "type": "integer", "minimum": 5, "maximum": 1440 },
+        "agasobanuyeSyncHours": { "type": "integer", "minimum": 1, "maximum": 24 },
+        "permanentCatalog": { "type": "boolean" },
+        "watermarkEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "systemTheme", "generalSyncMinutes", "agasobanuyeSyncHours", "permanentCatalog", "watermarkEnabled", "updatedAt"]
+    },
+    "CatalogSyncFeed": {
+      "title": "CatalogSyncFeed",
+      "description": "Private admin-configured media feed source entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "type": "string", "enum": ["trailer", "agasobanuye", "reel", "music_video", "music_audio", "gaming", "sports_player"] },
+        "url": { "type": "string", "minLength": 8, "maxLength": 2000 },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "label", "kind", "url", "enabled", "createdAt"]
+    },
+    "ShortLink": {
+      "title": "ShortLink",
+      "description": "Shortened pkall share or media link.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "code": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "targetUrl": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "clicks": { "type": "integer", "minimum": 0 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "targetUrl", "clicks", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "Private user account record readable and writable strictly by its owner."
+    },
+    "/uploads/{uploadId}": {
+      "schema": {
+        "$ref": "#/entities/UploadedMedia"
+      },
+      "description": "All media items uploaded through the PK All Upload Studio dashboard."
+    },
+    "/uploads/{uploadId}/episodes/{episodeId}": {
+      "schema": {
+        "$ref": "#/entities/UploadedEpisode"
+      },
+      "description": "Episodes belonging to an uploaded series."
+    },
+    "/appSettings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/AppSettings"
+      },
+      "description": "Global application settings readable by signed-in users and writable strictly by QPK owner."
+    },
+    "/catalogSyncFeeds/{feedId}": {
+      "schema": {
+        "$ref": "#/entities/CatalogSyncFeed"
+      },
+      "description": "Media feed definitions readable and writable strictly by QPK owner."
+    },
+    "/shortLinks/{code}": {
+      "schema": {
+        "$ref": "#/entities/ShortLink"
+      },
+      "description": "Shortened pkall links readable by signed-in users and writable strictly by QPK owner."
+    }
+  }
+}

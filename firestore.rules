@@ -1,0 +1,275 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isQpkOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'popkein2@gmail.com';
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'countryCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'countryCode', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4
+        && data.countryCode.matches('^[A-Z]{2,4}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUploadKind(kind) {
+      return kind in [
+        'trailer',
+        'agasobanuye',
+        'reel',
+        'music_video',
+        'music_audio',
+        'gaming',
+        'sports_player',
+        'news'
+      ];
+    }
+
+    function isValidUploadedMedia(data, uploadId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'creatorName', 'kind', 'title', 'category', 'year',
+          'description', 'thumbnailUrl', 'mediaUrl', 'downloadUrl', 'qualityBadge',
+          'duration', 'videoType', 'artistName', 'albumName', 'translatorName',
+          'movieAddress', 'visibility', 'reelFilter', 'reelSpeed', 'reelOverlayText',
+          'reelSoundTitle', 'reelMirrored', 'reelRotationDeg', 'reelTrimStart',
+          'reelTrimEnd', 'reelAllowComments', 'reelAllowReposts', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'creatorName', 'kind', 'title', 'category', 'year',
+          'description', 'thumbnailUrl', 'mediaUrl', 'downloadUrl', 'qualityBadge',
+          'duration', 'videoType', 'artistName', 'albumName', 'translatorName',
+          'movieAddress', 'visibility', 'reelFilter', 'reelSpeed', 'reelOverlayText',
+          'reelSoundTitle', 'reelMirrored', 'reelRotationDeg', 'reelTrimStart',
+          'reelTrimEnd', 'reelAllowComments', 'reelAllowReposts', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == uploadId && isValidId(data.id)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 64
+        && data.kind is string && isValidUploadKind(data.kind)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
+        && data.year is string && data.year.size() == 4 && data.year.matches('^[0-9]{4}$')
+        && data.description is string && data.description.size() <= 1000
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() <= 2000
+        && data.mediaUrl is string && data.mediaUrl.size() <= 2000
+        && data.downloadUrl is string && data.downloadUrl.size() <= 2000
+        && data.qualityBadge is string && data.qualityBadge.size() <= 32
+        && data.duration is string && data.duration.size() <= 16
+        && data.videoType is string && data.videoType in ['Filme gusa', 'Serie gusa']
+        && data.artistName is string && data.artistName.size() <= 80
+        && data.albumName is string && data.albumName.size() <= 80
+        && data.translatorName is string && data.translatorName.size() <= 80
+        && data.movieAddress is string && data.movieAddress.size() <= 500
+        && data.visibility is string && data.visibility in ['public', 'friends']
+        && data.reelFilter is string && data.reelFilter.size() <= 32
+        && data.reelSpeed is number && data.reelSpeed >= 0.25 && data.reelSpeed <= 4
+        && data.reelOverlayText is string && data.reelOverlayText.size() <= 100
+        && data.reelSoundTitle is string && data.reelSoundTitle.size() <= 100
+        && data.reelMirrored is bool
+        && data.reelRotationDeg is number && data.reelRotationDeg >= 0 && data.reelRotationDeg <= 270
+        && data.reelTrimStart is number && data.reelTrimStart >= 0 && data.reelTrimStart <= 36000
+        && data.reelTrimEnd is number && data.reelTrimEnd >= 0 && data.reelTrimEnd <= 36000
+        && data.reelAllowComments is bool
+        && data.reelAllowReposts is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isParentUploadOwner(uploadId) {
+      return exists(/databases/$(database)/documents/uploads/$(uploadId))
+        && get(/databases/$(database)/documents/uploads/$(uploadId)).data.ownerId == request.auth.uid;
+    }
+
+    function isParentUploadReadable(uploadId) {
+      return exists(/databases/$(database)/documents/uploads/$(uploadId))
+        && (
+          get(/databases/$(database)/documents/uploads/$(uploadId)).data.ownerId == request.auth.uid
+          || get(/databases/$(database)/documents/uploads/$(uploadId)).data.visibility == 'public'
+        );
+    }
+
+    function isValidUploadedEpisode(data, uploadId, episodeId) {
+      return data.keys().hasAll([
+          'id', 'uploadId', 'ownerId', 'label', 'title', 'quality', 'mediaUrl', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uploadId', 'ownerId', 'label', 'title', 'quality', 'mediaUrl', 'createdAt'
+        ])
+        && data.id is string && data.id == episodeId && isValidId(data.id)
+        && data.uploadId is string && data.uploadId == uploadId && isValidId(data.uploadId)
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 32
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.quality is string && data.quality.size() >= 1 && data.quality.size() <= 24
+        && data.mediaUrl is string && data.mediaUrl.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'countryCode', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /uploads/{uploadId} {
+      allow get: if isValidId(uploadId)
+        && isSignedIn()
+        && (existing().ownerId == request.auth.uid || existing().visibility == 'public');
+
+      allow list: if isSignedIn()
+        && (resource.data.ownerId == request.auth.uid || resource.data.visibility == 'public');
+
+      allow create: if isValidId(uploadId)
+        && isQpkOwner()
+        && incoming().ownerId == request.auth.uid
+        && isValidUploadedMedia(incoming(), uploadId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(uploadId)
+        && isQpkOwner()
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidUploadedMedia(incoming(), uploadId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'description', 'thumbnailUrl', 'mediaUrl', 'downloadUrl',
+          'qualityBadge', 'visibility', 'videoType', 'artistName', 'albumName',
+          'translatorName', 'movieAddress', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(uploadId)
+        && isQpkOwner();
+
+      match /episodes/{episodeId} {
+        allow get: if isValidId(uploadId)
+          && isValidId(episodeId)
+          && isSignedIn()
+          && isParentUploadReadable(uploadId);
+
+        allow list: if isSignedIn()
+          && (resource.data.ownerId == request.auth.uid || isParentUploadReadable(uploadId));
+
+        allow create: if isValidId(uploadId)
+          && isValidId(episodeId)
+          && isQpkOwner()
+          && isValidUploadedEpisode(incoming(), uploadId, episodeId)
+          && isParentUploadOwner(uploadId)
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isValidId(uploadId)
+          && isValidId(episodeId)
+          && isQpkOwner();
+      }
+    }
+
+    match /appSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if false;
+      allow create, update: if isValidId(settingId)
+        && isQpkOwner()
+        && incoming().keys().hasOnly([
+          'id', 'systemTheme', 'generalSyncMinutes', 'agasobanuyeSyncHours',
+          'permanentCatalog', 'watermarkEnabled', 'updatedAt'
+        ])
+        && incoming().id == settingId
+        && incoming().systemTheme == 'cyberpunk-green'
+        && incoming().generalSyncMinutes is int
+        && incoming().generalSyncMinutes >= 5 && incoming().generalSyncMinutes <= 1440
+        && incoming().agasobanuyeSyncHours is int
+        && incoming().agasobanuyeSyncHours >= 1 && incoming().agasobanuyeSyncHours <= 24
+        && incoming().permanentCatalog is bool
+        && incoming().watermarkEnabled is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /catalogSyncFeeds/{feedId} {
+      allow get, list: if isQpkOwner();
+      allow create, update: if isValidId(feedId)
+        && isQpkOwner()
+        && incoming().keys().hasOnly(['id', 'label', 'kind', 'url', 'enabled', 'createdAt'])
+        && incoming().id == feedId
+        && incoming().label is string && incoming().label.size() >= 1 && incoming().label.size() <= 120
+        && incoming().kind in ['trailer', 'agasobanuye', 'reel', 'music_video', 'music_audio', 'gaming', 'sports_player']
+        && incoming().url is string && incoming().url.size() >= 8 && incoming().url.size() <= 2000
+        && incoming().url.matches('^https://.*')
+        && incoming().enabled is bool
+        && incoming().createdAt is timestamp;
+      allow delete: if isValidId(feedId) && isQpkOwner();
+    }
+
+    match /shortLinks/{code} {
+      allow get: if isValidId(code) && isSignedIn();
+      allow list: if isQpkOwner();
+      allow create, update: if isValidId(code)
+        && isQpkOwner()
+        && incoming().keys().hasOnly(['id', 'code', 'targetUrl', 'mediaId', 'title', 'clicks', 'createdAt'])
+        && incoming().code == code
+        && incoming().targetUrl is string && incoming().targetUrl.size() >= 1 && incoming().targetUrl.size() <= 2000
+        && (incoming().targetUrl.matches('^/[^/].*') || incoming().targetUrl.matches('^https://.*'))
+        && incoming().clicks is int && incoming().clicks >= 0
+        && incoming().createdAt is timestamp;
+      allow delete: if isValidId(code) && isQpkOwner();
+    }
+  }
+}

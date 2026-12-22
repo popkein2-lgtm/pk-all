@@ -1,0 +1,10 @@
+{
+  "name": "  PK All — Kein ",
+  "description": "All-in-one 2026 streaming, music, Reels, Agasobanuye, Kein Lite chat, and AI platform created and designed by Kein Company.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

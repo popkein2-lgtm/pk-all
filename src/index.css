@@ -1,0 +1,402 @@
+@import "tailwindcss";
+
+@layer base {
+  :root,
+  html[data-pk-theme],
+  html[data-pk-theme='cyberpunk-green'] {
+    --pk-bg: #050806;
+    --pk-surface: #0b110d;
+    --pk-surface-elevated: #101b14;
+    --pk-border: rgba(0, 255, 102, 0.18);
+    --pk-green: #00ff66;
+    --pk-green-soft: #00e676;
+    --pk-accent-2: #00ff66;
+    --pk-orange: #ff7a00;
+    --pk-glow-a: rgba(0, 255, 102, 0.08);
+    --pk-glow-b: rgba(0, 230, 118, 0.05);
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--pk-bg);
+    background-image:
+      radial-gradient(ellipse 80% 45% at 12% -5%, var(--pk-glow-a), transparent 65%),
+      radial-gradient(ellipse 65% 40% at 88% 4%, var(--pk-glow-b), transparent 60%);
+    background-attachment: fixed;
+    color: #f3f6f4;
+    overflow-x: hidden;
+  }
+}
+
+/* Dynamic multi-color theme mapping across all existing PK All surfaces & accents */
+html[data-pk-theme] .bg-\[\#050806\],
+html[data-pk-theme] .bg-\[\#050806\]\/95,
+html[data-pk-theme] .bg-\[\#050806\]\/92,
+html[data-pk-theme] .bg-\[\#050806\]\/85,
+html[data-pk-theme] .bg-\[\#050806\]\/75 {
+  background-color: var(--pk-bg);
+}
+
+html[data-pk-theme] .bg-\[\#050806\]\/95 {
+  background-color: color-mix(in srgb, var(--pk-bg) 95%, transparent);
+}
+html[data-pk-theme] .bg-\[\#050806\]\/92 {
+  background-color: color-mix(in srgb, var(--pk-bg) 92%, transparent);
+}
+html[data-pk-theme] .bg-\[\#050806\]\/85 {
+  background-color: color-mix(in srgb, var(--pk-bg) 85%, transparent);
+}
+html[data-pk-theme] .bg-\[\#050806\]\/75 {
+  background-color: color-mix(in srgb, var(--pk-bg) 75%, transparent);
+}
+
+html[data-pk-theme] .bg-\[\#0B110D\],
+html[data-pk-theme] .bg-\[\#0B110D\]\/98,
+html[data-pk-theme] .bg-\[\#0B110D\]\/95,
+html[data-pk-theme] .bg-\[\#07150D\] {
+  background-color: var(--pk-surface);
+}
+html[data-pk-theme] .bg-\[\#0B110D\]\/95 {
+  background-color: color-mix(in srgb, var(--pk-surface) 95%, transparent);
+}
+html[data-pk-theme] .bg-\[\#0B110D\]\/98 {
+  background-color: color-mix(in srgb, var(--pk-surface) 98%, transparent);
+}
+
+html[data-pk-theme] .text-\[\#00FF66\] {
+  color: var(--pk-green);
+}
+html[data-pk-theme] .text-\[\#050806\] {
+  color: var(--pk-bg);
+}
+html[data-pk-theme] .bg-\[\#00FF66\] {
+  background-color: var(--pk-green);
+}
+html[data-pk-theme] .hover\:bg-\[\#00E676\]:hover {
+  background-color: var(--pk-green-soft);
+}
+html[data-pk-theme] .accent-\[\#00FF66\] {
+  accent-color: var(--pk-green);
+}
+
+html[data-pk-theme] .bg-\[\#00FF66\]\/10 {
+  background-color: color-mix(in srgb, var(--pk-green) 11%, transparent);
+}
+html[data-pk-theme] .bg-\[\#00FF66\]\/15 {
+  background-color: color-mix(in srgb, var(--pk-green) 16%, transparent);
+}
+html[data-pk-theme] .bg-\[\#00FF66\]\/20 {
+  background-color: color-mix(in srgb, var(--pk-green) 22%, transparent);
+}
+html[data-pk-theme] .hover\:bg-\[\#00FF66\]\/15:hover {
+  background-color: color-mix(in srgb, var(--pk-green) 16%, transparent);
+}
+html[data-pk-theme] .hover\:bg-\[\#00FF66\]\/20:hover {
+  background-color: color-mix(in srgb, var(--pk-green) 22%, transparent);
+}
+html[data-pk-theme] .hover\:bg-\[\#00FF66\]\/25:hover {
+  background-color: color-mix(in srgb, var(--pk-green) 27%, transparent);
+}
+
+html[data-pk-theme] .border-\[\#00FF66\] {
+  border-color: var(--pk-green);
+}
+html[data-pk-theme] .border-t-\[\#00FF66\] {
+  border-top-color: var(--pk-green);
+}
+html[data-pk-theme] .border-r-\[\#00E676\] {
+  border-right-color: var(--pk-accent-2);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/20 {
+  border-color: color-mix(in srgb, var(--pk-green) 22%, transparent);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/25 {
+  border-color: color-mix(in srgb, var(--pk-green) 27%, transparent);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/30 {
+  border-color: color-mix(in srgb, var(--pk-green) 32%, transparent);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/35 {
+  border-color: color-mix(in srgb, var(--pk-green) 38%, transparent);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/40 {
+  border-color: color-mix(in srgb, var(--pk-green) 42%, transparent);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/45 {
+  border-color: color-mix(in srgb, var(--pk-green) 48%, transparent);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/50 {
+  border-color: color-mix(in srgb, var(--pk-green) 52%, transparent);
+}
+html[data-pk-theme] .border-\[\#00FF66\]\/60 {
+  border-color: color-mix(in srgb, var(--pk-green) 62%, transparent);
+}
+html[data-pk-theme] .hover\:border-\[\#00FF66\]:hover {
+  border-color: var(--pk-green);
+}
+html[data-pk-theme] .hover\:border-\[\#00FF66\]\/40:hover {
+  border-color: color-mix(in srgb, var(--pk-green) 42%, transparent);
+}
+html[data-pk-theme] .hover\:border-\[\#00FF66\]\/45:hover {
+  border-color: color-mix(in srgb, var(--pk-green) 48%, transparent);
+}
+html[data-pk-theme] .hover\:border-\[\#00FF66\]\/50:hover {
+  border-color: color-mix(in srgb, var(--pk-green) 52%, transparent);
+}
+html[data-pk-theme] .hover\:border-\[\#00FF66\]\/60:hover {
+  border-color: color-mix(in srgb, var(--pk-green) 62%, transparent);
+}
+html[data-pk-theme] .hover\:text-\[\#00FF66\]:hover {
+  color: var(--pk-green);
+}
+html[data-pk-theme] .focus\:border-\[\#00FF66\]:focus {
+  border-color: var(--pk-green);
+}
+
+.font-display {
+  font-family: 'Outfit', system-ui, sans-serif;
+}
+
+.pk-keyword-gradient {
+  background-image: linear-gradient(135deg, var(--pk-green) 0%, var(--pk-accent-2) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.pk-accent-2 {
+  color: var(--pk-accent-2);
+}
+
+.pk-accent-2-chip {
+  color: var(--pk-accent-2);
+  background-color: color-mix(in srgb, var(--pk-accent-2) 14%, transparent);
+  border-color: color-mix(in srgb, var(--pk-accent-2) 38%, transparent);
+}
+
+.font-handwriting {
+  font-family: 'Caveat', cursive;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pkRingBeat {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(0, 255, 102, 0.55);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 10px rgba(0, 255, 102, 0);
+  }
+}
+
+.animate-ring-beat {
+  animation: pkRingBeat 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes orangeOrbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-orange-orbit {
+  animation: orangeOrbit 0.9s linear infinite;
+}
+
+@keyframes orangeOrbitReverse {
+  0% {
+    transform: rotate(360deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-orange-orbit-reverse {
+  animation: orangeOrbitReverse 1.55s linear infinite;
+}
+
+@keyframes mirrorSheen {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(240%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.animate-mirror-sheen {
+  animation: mirrorSheen 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes mirrorCrackDraw {
+  0% {
+    stroke-dashoffset: 160;
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.animate-mirror-crack {
+  stroke-dasharray: 160;
+  stroke-dashoffset: 160;
+  animation: mirrorCrackDraw 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes mirrorShake {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  20% { transform: translate(-3px, 2px) scale(1.03); }
+  45% { transform: translate(3px, -2px) scale(1.04); }
+  70% { transform: translate(-2px, -3px) scale(1.02); }
+}
+
+.animate-mirror-shake {
+  animation: mirrorShake 0.22s ease-out both;
+}
+
+@keyframes crackFlash {
+  0% { opacity: 0; transform: scale(0.75); }
+  35% { opacity: 0.95; transform: scale(1.08); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+.animate-crack-flash {
+  animation: crackFlash 0.38s ease-out forwards;
+}
+
+@keyframes shockwaveBurst {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.95;
+    border-width: 4px;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+    border-width: 1px;
+  }
+}
+
+.animate-shockwave-burst {
+  animation: shockwaveBurst 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes shardExplode {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+    filter: brightness(1.35);
+  }
+  20% {
+    opacity: 1;
+    filter: brightness(1.65);
+  }
+  100% {
+    transform: translate3d(var(--sx, 0px), var(--sy, 0px), 0) rotate(var(--srot, 25deg)) scale(var(--ssc, 0.45));
+    opacity: 0;
+    filter: brightness(0.9);
+  }
+}
+
+.animate-shard-explode {
+  animation: shardExplode 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes logoShatterExit {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+.animate-logo-shatter-exit {
+  animation: logoShatterExit 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Hide scrollbars cleanly for horizontal carousels & vertical Reels */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes aiDotWave {
+  0%, 60%, 100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-6px) scale(1.15);
+    opacity: 1;
+  }
+}
+
+.animate-ai-dot {
+  animation: aiDotWave 1.15s ease-in-out infinite;
+}
+
+@keyframes aiSendRing {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-ai-send-ring {
+  animation: aiSendRing 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ring-beat,
+  .animate-orange-orbit,
+  .animate-orange-orbit-reverse,
+  .animate-mirror-sheen,
+  .animate-mirror-crack,
+  .animate-mirror-shake,
+  .animate-crack-flash,
+  .animate-shockwave-burst,
+  .animate-shard-explode,
+  .animate-logo-shatter-exit,
+  .animate-ai-dot,
+  .animate-ai-send-ring {
+    animation: none;
+  }
+}

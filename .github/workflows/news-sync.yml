@@ -1,0 +1,61 @@
+name: PK All 3-Hour Entertainment News Sync
+
+on:
+  schedule:
+    - cron: '0 */3 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync-news:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Sync 3-hour entertainment desks (Sports Players, Gaming Videos, Music Artists, Movie Players, Live Entertainment)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          node -e "
+            const DESKS = [
+              { category: 'Sports Players', title: 'Sports Players 3-Hour Digest', desc: 'Latest football, BAL, NBA, and tennis athlete updates and matchday news.' },
+              { category: 'Gaming Videos', title: 'Gaming Videos 3-Hour Digest', desc: 'New GTA V, EA Sports FC 26, Fortnite, and esports video highlights.' },
+              { category: 'Music & Artists', title: 'Music & Artists 3-Hour Digest', desc: 'Fresh Afrobeats, Drill, Hip Hop, Worship, and global artist drops.' },
+              { category: 'Movie Players', title: 'Movie Stars & Cinema 3-Hour Digest', desc: 'Lead actor interviews, film trailers, and Agasobanuyekeinnow premieres.' },
+              { category: 'Live Entertainment', title: 'Live Entertainment 3-Hour Digest', desc: 'Festivals, awards shows, and trending live pop culture highlights.' }
+            ];
+            const fetchNews = async () => {
+              if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
+                console.log('Configure SUPABASE_URL and SUPABASE_ANON_KEY in GitHub Secrets.');
+                return;
+              }
+              const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+              for (const desk of DESKS) {
+                const headline = {
+                  kind: 'news',
+                  title: desk.title + ' — ' + stamp,
+                  category: desk.category,
+                  year: '2026',
+                  description: desk.desc,
+                  quality_badge: 'LIVE'
+                };
+                const res = await fetch(process.env.SUPABASE_URL + '/rest/v1/pk_media', {
+                  method: 'POST',
+                  headers: {
+                    apikey: process.env.SUPABASE_ANON_KEY,
+                    Authorization: 'Bearer ' + process.env.SUPABASE_ANON_KEY,
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify(headline)
+                });
+                console.log(desk.category, 'sync status:', res.status);
+              }
+            };
+            fetchNews().catch((e) => { console.error(e); process.exit(1); });
+          "
