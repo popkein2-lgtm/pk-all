@@ -11,7 +11,7 @@ import {
 import type { MediaItem, NewsDeskInfo } from '../src/types/pkall.ts';
 import { loadStore, mirrorToSupabaseIfConfigured, saveStore } from './store.ts';
 
-export const NEWS_SYNC_INTERVAL_MS = 20 * 60 * 1000; // Every 20 minutes daily
+export const NEWS_SYNC_INTERVAL_MS = 5 * 60 * 1000; // Every 5 minutes daily (365 days/year)
 
 export interface EntertainmentDeskConfig extends NewsDeskInfo {
   feedUrls: string[];
@@ -401,13 +401,13 @@ export function startEntertainmentNewsScheduler(geminiClient: GoogleGenAI | null
   if (schedulerStarted) return;
   schedulerStarted = true;
 
-  // Initial startup check (populates news immediately if empty or older than 20 minutes)
+  // Initial startup check (populates news immediately if empty or older than 5 minutes)
   void syncEntertainmentNewsCycle({ geminiClient }).catch(() => {
     // Non-blocking startup sync
   });
 
-  // Check every 2 minutes if 20 minutes have elapsed since last sync
-  const CHECK_INTERVAL_MS = 2 * 60 * 1000;
+  // Check every 1 minute if 5 minutes have elapsed since last sync
+  const CHECK_INTERVAL_MS = 60 * 1000;
   const timer = setInterval(() => {
     void syncEntertainmentNewsCycle({ geminiClient }).catch(() => {
       // Non-blocking periodic sync

@@ -55,12 +55,17 @@ const AGA_CATEGORIES = [
   'All',
   'Trending Movies',
   'New Movies',
-  'Comedy',
-  'Cartoon',
-  'Horror Movies',
-  'Romance Movies',
-  'Series',
+  'Action',
+  'Fantasy',
   'Drama',
+  'Musical',
+  'Comedy',
+  'Horror',
+  'Animation',
+  'Cartoon',
+  'Adventure',
+  'Series',
+  'Romance Movies',
 ] as const;
 
 const ALPHABET_FILTERS = [
@@ -391,9 +396,18 @@ export function AgasobanuyePage({
   const filteredMovies = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return movies.filter((m) => {
+      const catLower = category.toLowerCase();
+      const itemCatLower = (m.category || '').toLowerCase();
+      const matchesGenreTag = (m.genres || []).some((g) => {
+        const gLower = g.toLowerCase();
+        return gLower === catLower || catLower.includes(gLower) || gLower.includes(catLower);
+      });
       const matchesCategory =
         category === 'All' ||
         m.category === category ||
+        matchesGenreTag ||
+        (category === 'Horror' && itemCatLower.includes('horror')) ||
+        (category === 'Romance Movies' && itemCatLower.includes('romance')) ||
         (category === 'Series' && (m.videoType === 'Serie gusa' || Boolean(m.episodes?.length)));
       const matchesType =
         videoTypeFilter === 'all' || (m.videoType || 'Filme gusa') === videoTypeFilter;
@@ -1066,6 +1080,8 @@ export function AgasobanuyePage({
                   }`}
                   thumbnailUrl={currentMovie.thumbnailUrl}
                   mediaUrl={activeEpisode?.mediaUrl || currentMovie.mediaUrl}
+                  embedUrlOverride={activeEpisode?.mediaUrl ? undefined : currentMovie.embedUrl}
+                  streamTypeOverride={activeEpisode?.mediaUrl ? undefined : currentMovie.streamType}
                   downloadUrl={currentMovie.downloadUrl}
                   qualityBadge={
                     activeEpisode

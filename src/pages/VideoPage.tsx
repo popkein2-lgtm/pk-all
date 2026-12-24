@@ -915,6 +915,8 @@ export function VideoPage({
                       subtitle={activeWatch.subtitle}
                       thumbnailUrl={activeWatch.thumbnailUrl}
                       mediaUrl={activeWatch.mediaUrl}
+                      embedUrlOverride={activeWatch.embedUrl}
+                      streamTypeOverride={activeWatch.streamType}
                       qualityBadge={activeWatch.qualityBadge || 'HD'}
                       isPremium={isPremium}
                       alwaysWatermark={isUploadedMedia(activeWatch)}

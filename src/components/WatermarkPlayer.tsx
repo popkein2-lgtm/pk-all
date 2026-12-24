@@ -24,9 +24,11 @@ import {
 } from '../utils/originalVideoCatalog.ts';
 import { buildCloudinaryQualityUrl } from '../utils/watchBot.ts';
 import { downloadWatermarkedMedia } from '../utils/watermark.ts';
+import Hls from 'hls.js';
 import {
   buildYouTubeEmbedUrl,
   detectVideoLink,
+  extractUrlFromEmbedSnippet,
   getEmbedCropScaleClass,
   supportsEmbedPostMessage,
   type VideoLinkProvider,
@@ -36,7 +38,9 @@ const STREAM_STORAGE_KEY = 'pkall-movie-streams-v1';
 
 function validateHttpsStreamUrl(rawUrl: string): string | null {
   try {
-    const parsed = new URL(rawUrl.trim());
+    const extracted = extractUrlFromEmbedSnippet(rawUrl);
+    if (!extracted) return null;
+    const parsed = new URL(extracted.trim());
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
     return parsed.toString();
   } catch {
@@ -106,6 +110,8 @@ interface WatermarkPlayerProps {
   subtitle?: string;
   thumbnailUrl: string;
   mediaUrl?: string;
+  embedUrlOverride?: string;
+  streamTypeOverride?: 'direct' | 'embed' | 'hls';
   downloadUrl?: string;
   qualityBadge?: string;
   durationSec?: number;
@@ -128,6 +134,8 @@ export function WatermarkPlayer({
   subtitle,
   thumbnailUrl,
   mediaUrl,
+  embedUrlOverride,
+  streamTypeOverride,
   downloadUrl,
   qualityBadge = '1080P',
   durationSec = 120,
@@ -184,6 +192,14 @@ export function WatermarkPlayer({
     typeof window !== 'undefined' ? readVideoSettings() : DEFAULT_VIDEO_SETTINGS
   );
   const [settingsNotice, setSettingsNotice] = useState('');
+  const [autoResolvedUrl, setAutoResolvedUrl] = useState<{
+    source: string;
+    embedUrl: string | null;
+    directStreamUrl: string | null;
+    streamType: 'direct' | 'embed' | 'hls';
+  } | null>(null);
+  const [resolvingStream, setResolvingStream] = useState(false);
+  const resolvedAttemptedRef = useRef<Set<string>>(new Set());
 
   const resumeTimeRef = useRef<number | null>(null);
   const wasPlayingRef = useRef<boolean>(false);
@@ -223,20 +239,54 @@ export function WatermarkPlayer({
     videoSettings.quality !== 'Auto' ? videoSettings.quality.toUpperCase() : qualityBadge;
 
   const effectiveMediaUrl = customStreamUrl || mediaUrl;
-  const detectedLink = effectiveMediaUrl ? detectVideoLink(effectiveMediaUrl) : null;
-  const embedProvider: VideoLinkProvider | null = detectedLink?.embedUrl
-    ? detectedLink.provider
-    : null;
+  const activeAutoResolved =
+    autoResolvedUrl && effectiveMediaUrl && autoResolvedUrl.source === effectiveMediaUrl
+      ? autoResolvedUrl
+      : null;
+  const explicitOverrideEmbed =
+    !customStreamUrl && embedUrlOverride ? extractUrlFromEmbedSnippet(embedUrlOverride) : '';
+  const candidateForDetection =
+    activeAutoResolved?.embedUrl ||
+    activeAutoResolved?.directStreamUrl ||
+    explicitOverrideEmbed ||
+    effectiveMediaUrl ||
+    '';
+  const detectedLink = candidateForDetection ? detectVideoLink(candidateForDetection) : null;
+  const embedProvider: VideoLinkProvider | null =
+    activeAutoResolved?.streamType === 'embed' && activeAutoResolved.embedUrl
+      ? detectedLink?.embedUrl
+        ? detectedLink.provider
+        : 'player'
+      : explicitOverrideEmbed
+        ? detectedLink?.embedUrl
+          ? detectedLink.provider
+          : 'player'
+        : detectedLink?.embedUrl
+          ? detectedLink.provider
+          : null;
   const embedUrl =
     embedProvider === 'youtube' && detectedLink?.videoId
       ? buildYouTubeEmbedUrl(detectedLink.videoId, useNoCookieFallback)
-      : detectedLink?.embedUrl || null;
+      : activeAutoResolved?.embedUrl ||
+        explicitOverrideEmbed ||
+        detectedLink?.embedUrl ||
+        null;
   const canControlEmbed = supportsEmbedPostMessage(embedProvider);
-  const shieldActive = canControlEmbed && !interactUnlocked;
-  const baseDirectVideoSrc = detectedLink?.directStreamUrl || effectiveMediaUrl;
+  const isGenericPlayerEmbed = embedProvider === 'player' || embedProvider === 'gdrive';
+  const shieldActive = canControlEmbed && !interactUnlocked && !isGenericPlayerEmbed;
+  const baseDirectVideoSrc =
+    activeAutoResolved?.directStreamUrl ||
+    detectedLink?.directStreamUrl ||
+    (!embedUrl ? effectiveMediaUrl : '');
+  const isHlsStream =
+    activeAutoResolved?.streamType === 'hls' ||
+    streamTypeOverride === 'hls' ||
+    Boolean(baseDirectVideoSrc && /\.m3u8(\?.*)?$/i.test(baseDirectVideoSrc));
   const directVideoSrc =
     (baseDirectVideoSrc
-      ? buildCloudinaryQualityUrl(baseDirectVideoSrc, videoSettings.quality) || baseDirectVideoSrc
+      ? isHlsStream
+        ? baseDirectVideoSrc
+        : buildCloudinaryQualityUrl(baseDirectVideoSrc, videoSettings.quality) || baseDirectVideoSrc
       : baseDirectVideoSrc) || undefined;
   const hasEmbedVideo = Boolean(embedUrl && !videoFailed);
   const hasDirectVideo = Boolean(directVideoSrc && !embedUrl && !videoFailed);
@@ -490,6 +540,74 @@ export function WatermarkPlayer({
     }
   }, [muted, embedProvider, embedStarted, canControlEmbed]);
 
+  // Attach HLS.js automatically when playing an .m3u8 stream on browsers without native HLS
+  useEffect(() => {
+    if (!hasDirectVideo || !isHlsStream || !directVideoSrc) return;
+    const videoEl = videoRef.current;
+    if (!videoEl) return;
+    if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      videoEl.src = directVideoSrc;
+      return;
+    }
+    if (!Hls.isSupported()) return;
+    const hls = new Hls({ enableWorker: true });
+    hls.loadSource(directVideoSrc);
+    hls.attachMedia(videoEl);
+    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      void videoEl.play().catch(() => {});
+    });
+    hls.on(Hls.Events.ERROR, (_evt, data) => {
+      if (data.fatal) {
+        setVideoFailed(true);
+      }
+    });
+    return () => {
+      hls.destroy();
+    };
+  }, [hasDirectVideo, isHlsStream, directVideoSrc]);
+
+  // Automatically inspect unknown external links on the server to find embedded player/HLS/MP4
+  const resolveUnknownExternalLink = (rawTarget: string) => {
+    if (!rawTarget || !/^https?:\/\//i.test(rawTarget)) return;
+    if (resolvedAttemptedRef.current.has(rawTarget)) return;
+    resolvedAttemptedRef.current.add(rawTarget);
+    setResolvingStream(true);
+    fetch('/api/media/resolve-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: rawTarget }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          data: {
+            embedUrl?: string | null;
+            directStreamUrl?: string | null;
+            streamType?: 'direct' | 'embed' | 'hls';
+          } | null
+        ) => {
+          if (!data) return;
+          if (data.embedUrl || data.directStreamUrl) {
+            setAutoResolvedUrl({
+              source: rawTarget,
+              embedUrl: data.embedUrl || null,
+              directStreamUrl: data.directStreamUrl || null,
+              streamType: data.streamType || (data.embedUrl ? 'embed' : 'direct'),
+            });
+            setVideoFailed(false);
+            setEmbedStarted(true);
+            setPlaying(true);
+          }
+        }
+      )
+      .catch(() => {
+        // Keep exact user link
+      })
+      .finally(() => {
+        setResolvingStream(false);
+      });
+  };
+
   // Sync simulated timeline when playing without an external stream URL (respects playback speed)
   useEffect(() => {
     if (!playing || hasDirectVideo || (hasEmbedVideo && embedReady)) return;
@@ -561,13 +679,47 @@ export function WatermarkPlayer({
     });
   };
 
-  const handleSaveStream = (e: React.FormEvent) => {
+  const handleSaveStream = async (e: React.FormEvent) => {
     e.preventDefault();
-    const valid = validateHttpsStreamUrl(streamInput);
+    const raw = streamInput.trim();
+    const valid = validateHttpsStreamUrl(raw);
     if (!valid) {
-      setStreamError('Enter a valid HTTPS link (YouTube, Vimeo, Dailymotion, TikTok, Instagram, Facebook, Streamable, Wistia, Twitch, Drive, Dropbox, Cloudinary, MP4...)');
+      setStreamError(
+        'Enter a valid HTTPS link or <iframe> player embed code (never swapped to YouTube).'
+      );
       return;
     }
+    setStreamError('');
+    setResolvingStream(true);
+    let finalUrl = valid;
+    try {
+      const res = await fetch('/api/media/resolve-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: raw }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          embedUrl?: string | null;
+          directStreamUrl?: string | null;
+          streamType?: 'direct' | 'embed' | 'hls';
+        };
+        if (data.embedUrl || data.directStreamUrl) {
+          finalUrl = data.embedUrl || data.directStreamUrl || valid;
+          setAutoResolvedUrl({
+            source: valid,
+            embedUrl: data.embedUrl || null,
+            directStreamUrl: data.directStreamUrl || null,
+            streamType: data.streamType || (data.embedUrl ? 'embed' : 'direct'),
+          });
+        }
+      }
+    } catch {
+      // Fallback to the exact validated URL
+    } finally {
+      setResolvingStream(false);
+    }
+
     const stored = readStoredStreams();
     stored[streamKey] = valid;
     try {
@@ -582,6 +734,7 @@ export function WatermarkPlayer({
     setStreamError('');
     setStreamEditorOpen(false);
     setPlaying(true);
+    void finalUrl;
   };
 
   const handleClearStream = () => {
@@ -593,6 +746,7 @@ export function WatermarkPlayer({
       // Ignore storage errors
     }
     setCustomStreamUrl('');
+    setAutoResolvedUrl(null);
     setStreamInput('');
     setVideoFailed(false);
     setEmbedStarted(false);
@@ -776,17 +930,18 @@ export function WatermarkPlayer({
         >
           <div className="flex flex-wrap items-center gap-2">
             <input
-              type="url"
+              type="text"
               value={streamInput}
               onChange={(e) => setStreamInput(e.target.value)}
-              placeholder="Paste any link (YouTube, Vimeo, Drive, Dropbox, Cloudinary, MP4...)"
+              placeholder="Paste any video link, player URL, or <iframe> embed code..."
               className="min-w-[180px] flex-1 rounded-lg border border-white/15 bg-[#0B110D] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00FF66]"
             />
             <button
               type="submit"
-              className="rounded-lg bg-[#00FF66] px-3 py-1.5 text-xs font-bold text-[#050806] hover:bg-[#00E676]"
+              disabled={resolvingStream}
+              className="rounded-lg bg-[#00FF66] px-3 py-1.5 text-xs font-bold text-[#050806] hover:bg-[#00E676] disabled:opacity-60"
             >
-              Play Link
+              {resolvingStream ? 'Finding...' : 'Play Link'}
             </button>
             {customStreamUrl ? (
               <button
@@ -827,7 +982,7 @@ export function WatermarkPlayer({
               src={embedUrl}
               title={title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-              referrerPolicy="strict-origin-when-cross-origin"
+              referrerPolicy={isGenericPlayerEmbed ? 'no-referrer' : 'strict-origin-when-cross-origin'}
               allowFullScreen
               onLoad={() => {
                 initEmbedHandshake();
@@ -841,10 +996,10 @@ export function WatermarkPlayer({
               }}
               className={`h-full w-full border-0 bg-black ${
                 shieldActive ? 'pointer-events-none' : 'pointer-events-auto'
-              } ${interactUnlocked ? '' : getEmbedCropScaleClass(embedProvider)}`}
+              } ${interactUnlocked || isGenericPlayerEmbed ? '' : getEmbedCropScaleClass(embedProvider)}`}
             />
-            {/* Masks top/bottom edges and corners so third-party logos, watermarks & title bars stay hidden */}
-            {!interactUnlocked ? (
+            {/* Masks top/bottom edges and corners on third-party social embeds; keeps custom 'player' embeds unobstructed */}
+            {!interactUnlocked && !isGenericPlayerEmbed ? (
               <>
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-black/95 via-black/60 to-transparent" />
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/95 via-black/55 to-transparent" />
@@ -864,7 +1019,7 @@ export function WatermarkPlayer({
         ) : hasDirectVideo ? (
           <video
             ref={videoRef}
-            src={directVideoSrc}
+            src={isHlsStream ? undefined : directVideoSrc}
             poster={effectivePoster}
             autoPlay
             muted={muted}
@@ -874,7 +1029,17 @@ export function WatermarkPlayer({
             disableRemotePlayback
             draggable={false}
             onContextMenu={(e) => e.preventDefault()}
-            onError={() => setVideoFailed(true)}
+            onError={() => {
+              if (
+                effectiveMediaUrl &&
+                /^https?:\/\//i.test(effectiveMediaUrl) &&
+                !resolvedAttemptedRef.current.has(effectiveMediaUrl)
+              ) {
+                resolveUnknownExternalLink(effectiveMediaUrl);
+                return;
+              }
+              setVideoFailed(true);
+            }}
             onEnded={() => {
               if (!videoSettings.loop) {
                 setOutroActive(true);
@@ -983,8 +1148,17 @@ export function WatermarkPlayer({
           )
         ) : null}
 
+        {/* Centered Resolving Status */}
+        {resolvingStream ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center">
+            <span className="rounded-full border border-[#00FF66]/45 bg-[#050806]/90 px-3 py-1 text-[11px] font-semibold text-[#00FF66] backdrop-blur-md">
+              Finding playable stream inside link...
+            </span>
+          </div>
+        ) : null}
+
         {/* Centered Play Icon when Paused */}
-        {!outroActive && !playing && !(hasEmbedVideo && embedStarted && (!canControlEmbed || interactUnlocked)) ? (
+        {!outroActive && !playing && !(hasEmbedVideo && embedStarted && (!canControlEmbed || interactUnlocked || isGenericPlayerEmbed)) ? (
           <button
             type="button"
             onClick={togglePlay}

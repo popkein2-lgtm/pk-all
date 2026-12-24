@@ -15,9 +15,11 @@ import {
   Image,
   Lock,
   LockOpen,
+  MagnifyingGlass,
   MusicNotes,
   Newspaper,
   PencilSimple,
+  Play,
   Plus,
   Receipt,
   ShieldWarning,
@@ -49,7 +51,13 @@ import type {
 } from '../types/pkall.ts';
 import { formatExactTimestamp, maskPhone } from '../utils/billing.ts';
 import { stampWatermarkOnFile } from '../utils/watermark.ts';
-import { detectVideoLink, generateVideoWallpaperDataUrl } from '../utils/videoLinks.ts';
+import {
+  MEDIA_COUNTRIES,
+  MEDIA_GENRES,
+  detectVideoLink,
+  extractUrlFromEmbedSnippet,
+  generateVideoWallpaperDataUrl,
+} from '../utils/videoLinks.ts';
 import { isUploadedMedia } from '../utils/watchBot.ts';
 import { PK_TRANSPARENT_WATERMARK_SVG } from '../components/PkAiLogo.tsx';
 import { WatermarkPlayer } from '../components/WatermarkPlayer.tsx';
@@ -158,12 +166,19 @@ export function QpkDashboardPage({
   const [kind, setKind] = useState<MediaKind>('agasobanuye');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Trending Movies');
+  const [uploadGenres, setUploadGenres] = useState<string[]>([]);
+  const [uploadCountry, setUploadCountry] = useState('Rwanda');
+  const [uploadCustomCountry, setUploadCustomCountry] = useState('');
   const [year, setYear] = useState('2026');
   const [qualityBadge, setQualityBadge] = useState('S1 EP1 · 4K');
   const [duration, setDuration] = useState('02:30');
   const [description, setDescription] = useState('');
   const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [mediaUrl, setMediaUrl] = useState('');
+  const [resolvedUploadEmbed, setResolvedUploadEmbed] = useState('');
+  const [resolvedUploadStreamType, setResolvedUploadStreamType] = useState<'direct' | 'embed' | 'hls' | ''>('');
+  const [resolvingUploadLink, setResolvingUploadLink] = useState(false);
+  const [resolverUploadNote, setResolverUploadNote] = useState('');
   const [downloadUrl, setDownloadUrl] = useState('');
   const [movieAddress, setMovieAddress] = useState('');
   const [videoType, setVideoType] = useState<'Filme gusa' | 'Serie gusa'>('Serie gusa');
@@ -186,12 +201,35 @@ export function QpkDashboardPage({
   // Library management state
   const [libFilter, setLibFilter] = useState<'all' | 'uploaded' | MediaKind>('all');
   const [libSearch, setLibSearch] = useState('');
+  const [watchItem, setWatchItem] = useState<MediaItem | null>(null);
+  const [editingItem, setEditingItem] = useState<MediaItem | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editKind, setEditKind] = useState<MediaKind>('agasobanuye');
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState('');
+  const [editGenres, setEditGenres] = useState<string[]>([]);
+  const [editCountry, setEditCountry] = useState('Rwanda');
+  const [editCustomCountry, setEditCustomCountry] = useState('');
+  const [editYear, setEditYear] = useState('2026');
+  const [editDuration, setEditDuration] = useState('02:30');
   const [editBadge, setEditBadge] = useState('');
+  const [editVideoType, setEditVideoType] = useState<'Filme gusa' | 'Serie gusa'>('Filme gusa');
+  const [editTranslatorName, setEditTranslatorName] = useState('Rocky Kimomo');
   const [editMediaUrl, setEditMediaUrl] = useState('');
+  const [editEmbedUrl, setEditEmbedUrl] = useState('');
+  const [editStreamType, setEditStreamType] = useState<'direct' | 'embed' | 'hls' | ''>('');
+  const [editDownloadUrl, setEditDownloadUrl] = useState('');
+  const [editThumbnailUrl, setEditThumbnailUrl] = useState('');
+  const [editArtistName, setEditArtistName] = useState('');
+  const [editAlbumName, setEditAlbumName] = useState('');
+  const [editLyrics, setEditLyrics] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editFeatured, setEditFeatured] = useState(false);
+  const [editTrending, setEditTrending] = useState(false);
+  const [editPopular, setEditPopular] = useState(false);
+  const [resolvingEditLink, setResolvingEditLink] = useState(false);
+  const [resolverEditNote, setResolverEditNote] = useState('');
+  const [uploadingEditPic, setUploadingEditPic] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [epTargetId, setEpTargetId] = useState<string | null>(null);
@@ -473,6 +511,170 @@ export function QpkDashboardPage({
     setUploadErr('');
   };
 
+  const toggleGenreTag = (
+    list: string[],
+    setList: React.Dispatch<React.SetStateAction<string[]>>,
+    genre: string
+  ) => {
+    setList((prev) =>
+      prev.includes(genre) ? prev.filter((g) => g !== genre) : [...prev, genre]
+    );
+    void list;
+  };
+
+  const resolveLinkWithServer = async (
+    rawUrl: string,
+    target: 'upload' | 'edit'
+  ) => {
+    const cleanInput = rawUrl.trim();
+    if (!cleanInput) return;
+    if (target === 'upload') {
+      setResolvingUploadLink(true);
+      setResolverUploadNote('');
+    } else {
+      setResolvingEditLink(true);
+      setResolverEditNote('');
+    }
+    try {
+      const res = await fetch('/api/media/resolve-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: cleanInput }),
+      });
+      const data = (await res.json()) as {
+        normalizedUrl?: string;
+        embedUrl?: string | null;
+        directStreamUrl?: string | null;
+        streamType?: 'direct' | 'embed' | 'hls';
+        wallpaperUrl?: string | null;
+        title?: string | null;
+        description?: string | null;
+        year?: string | null;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (target === 'upload') {
+          setResolverUploadNote(data.error || 'Could not inspect link — exact URL preserved.');
+        } else {
+          setResolverEditNote(data.error || 'Could not inspect link — exact URL preserved.');
+        }
+        return;
+      }
+
+      if (target === 'upload') {
+        if (data.embedUrl) {
+          setResolvedUploadEmbed(data.embedUrl);
+        } else {
+          setResolvedUploadEmbed('');
+        }
+        setResolvedUploadStreamType(data.streamType || (data.embedUrl ? 'embed' : 'direct'));
+        if (data.wallpaperUrl && !thumbnailUrl.trim()) {
+          setThumbnailUrl(data.wallpaperUrl);
+        }
+        if (data.title && !title.trim()) {
+          setTitle(data.title.slice(0, 120));
+        }
+        if (data.description && !description.trim()) {
+          setDescription(data.description.slice(0, 500));
+        }
+        if (data.year && year === '2026') {
+          setYear(data.year);
+        }
+        setResolverUploadNote(data.message || 'Playable stream ready (never swapped to YouTube).');
+      } else {
+        setEditEmbedUrl(data.embedUrl || '');
+        setEditStreamType(data.streamType || (data.embedUrl ? 'embed' : 'direct'));
+        if (data.wallpaperUrl && !editThumbnailUrl.trim()) {
+          setEditThumbnailUrl(data.wallpaperUrl);
+        }
+        if (data.title && !editTitle.trim()) {
+          setEditTitle(data.title.slice(0, 120));
+        }
+        if (data.description && !editDescription.trim()) {
+          setEditDescription(data.description.slice(0, 500));
+        }
+        setResolverEditNote(data.message || 'Playable stream updated from link.');
+      }
+    } catch {
+      if (target === 'upload') {
+        setResolverUploadNote('Exact link saved — player will resolve it automatically.');
+      } else {
+        setResolverEditNote('Exact link saved — player will resolve it automatically.');
+      }
+    } finally {
+      if (target === 'upload') setResolvingUploadLink(false);
+      else setResolvingEditLink(false);
+    }
+  };
+
+  const openFullEditModal = (item: MediaItem) => {
+    setEditingItem(item);
+    setEditingId(item.id);
+    setEditKind(item.kind);
+    setEditTitle(item.title || '');
+    setEditCategory(item.category || '');
+    const initialGenres =
+      Array.isArray(item.genres) && item.genres.length > 0
+        ? item.genres
+        : MEDIA_GENRES.filter(
+            (g) => g.toLowerCase() === (item.category || '').toLowerCase()
+          );
+    setEditGenres([...initialGenres]);
+    const itemCountry = (item.country || '').trim();
+    if (!itemCountry) {
+      setEditCountry('Rwanda');
+      setEditCustomCountry('');
+    } else if ((MEDIA_COUNTRIES as readonly string[]).includes(itemCountry)) {
+      setEditCountry(itemCountry);
+      setEditCustomCountry('');
+    } else {
+      setEditCountry('Other');
+      setEditCustomCountry(itemCountry);
+    }
+    setEditYear(item.year || '2026');
+    setEditDuration(item.duration || '02:30');
+    setEditBadge(item.qualityBadge || 'HD');
+    setEditVideoType(
+      item.videoType === 'Serie gusa' || Boolean(item.episodes?.length)
+        ? 'Serie gusa'
+        : 'Filme gusa'
+    );
+    setEditTranslatorName(item.translatorName || 'Rocky Kimomo');
+    setEditMediaUrl(item.mediaUrl || '');
+    setEditEmbedUrl(item.embedUrl || '');
+    setEditStreamType(item.streamType || '');
+    setEditDownloadUrl(item.downloadUrl || '');
+    setEditThumbnailUrl(item.thumbnailUrl || '');
+    setEditArtistName(item.artistName || '');
+    setEditAlbumName(item.albumName || '');
+    setEditLyrics(item.lyrics || '');
+    setEditDescription(item.description || '');
+    setEditFeatured(Boolean(item.featured));
+    setEditTrending(Boolean(item.trending));
+    setEditPopular(Boolean(item.popular));
+    setResolverEditNote('');
+    setEpTargetId(null);
+    setConfirmDeleteId(null);
+  };
+
+  const handleEditPicPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingEditPic(true);
+    try {
+      const { file: stampedFile } = await stampWatermarkOnFile(file);
+      const url = await uploadToCloudinary(stampedFile, 'image');
+      setEditThumbnailUrl(url);
+      setResolverEditNote('Wallpaper uploaded & watermarked.');
+    } catch (err) {
+      setResolverEditNote(err instanceof Error ? err.message : 'Wallpaper upload failed.');
+    } finally {
+      setUploadingEditPic(false);
+      e.target.value = '';
+    }
+  };
+
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!qpkToken) return;
@@ -485,7 +687,15 @@ export function QpkDashboardPage({
     setUploadErr('');
     setUploadMsg('');
     try {
-      const normalizedMediaUrl = detectedLink?.normalizedUrl || mediaUrl.trim();
+      const extractedInputUrl = extractUrlFromEmbedSnippet(mediaUrl.trim());
+      const normalizedMediaUrl =
+        detectedLink?.normalizedUrl || extractedInputUrl || mediaUrl.trim();
+      const chosenCountry =
+        uploadCountry === 'Other'
+          ? uploadCustomCountry.trim() || 'International'
+          : uploadCountry;
+      const finalCategory =
+        uploadGenres.length > 0 ? uploadGenres[0] : category.trim() || 'Featured';
       const finalWallpaper =
         thumbnailUrl.trim() ||
         autoWallpaperUrl ||
@@ -507,16 +717,25 @@ export function QpkDashboardPage({
           body: JSON.stringify({
             kind,
             title: title.trim(),
-            category: category.trim() || 'Featured',
+            category: finalCategory,
+            genres: uploadGenres,
+            country: chosenCountry,
             year: year.trim() || '2026',
             qualityBadge: qualityBadge.trim() || 'HD',
             duration: duration.trim() || '02:30',
             description: description.trim(),
             thumbnailUrl: finalWallpaper,
             mediaUrl: normalizedMediaUrl,
+            embedUrl: resolvedUploadEmbed.trim() || detectedLink?.embedUrl || undefined,
+            streamType: resolvedUploadStreamType || undefined,
             downloadUrl: downloadUrl.trim() || normalizedMediaUrl,
             movieAddress: movieAddress.trim(),
-            videoType: kind === 'agasobanuye' ? videoType : undefined,
+            videoType:
+              kind === 'agasobanuye'
+                ? uploadGenres.includes('Series')
+                  ? 'Serie gusa'
+                  : videoType
+                : undefined,
             translatorName: kind === 'agasobanuye' ? translatorName : undefined,
             artistName:
               kind === 'music_audio' || kind === 'music_video' ? artistName.trim() : undefined,
@@ -564,8 +783,12 @@ export function QpkDashboardPage({
       setUploadMsg(`Published "${res.item.title}" to ${savedTargets.join(' + ')}.`);
 
       setTitle('');
+      setUploadGenres([]);
       setDescription('');
       setMediaUrl('');
+      setResolvedUploadEmbed('');
+      setResolvedUploadStreamType('');
+      setResolverUploadNote('');
       setThumbnailUrl('');
       setAutoWallpaperUrl('');
       setDownloadUrl('');
@@ -590,31 +813,76 @@ export function QpkDashboardPage({
     setSavingEdit(true);
     setLibError('');
     try {
-      const normalizedEditUrl = editMediaUrl.trim()
-        ? detectVideoLink(editMediaUrl.trim())?.normalizedUrl || editMediaUrl.trim()
+      const extractedEditMedia = extractUrlFromEmbedSnippet(editMediaUrl.trim());
+      const normalizedEditUrl = extractedEditMedia
+        ? detectVideoLink(extractedEditMedia)?.normalizedUrl || extractedEditMedia
         : '';
+      const extractedEditEmbed = editEmbedUrl.trim()
+        ? extractUrlFromEmbedSnippet(editEmbedUrl.trim())
+        : '';
+      const chosenCountry =
+        editCountry === 'Other'
+          ? editCustomCountry.trim() || 'International'
+          : editCountry;
+      const finalCategory =
+        editCategory.trim() || editGenres[0] || item.category || 'Featured';
+
+      const payload: Partial<MediaItem> = {
+        kind: editKind,
+        title: editTitle.trim(),
+        category: finalCategory,
+        genres: editGenres,
+        country: chosenCountry,
+        year: editYear.trim() || item.year || '2026',
+        duration: editDuration.trim() || item.duration || '02:30',
+        qualityBadge: editBadge.trim() || item.qualityBadge || 'HD',
+        videoType:
+          editKind === 'agasobanuye'
+            ? editGenres.includes('Series')
+              ? 'Serie gusa'
+              : editVideoType
+            : item.videoType,
+        translatorName:
+          editKind === 'agasobanuye' ? editTranslatorName : item.translatorName,
+        mediaUrl: normalizedEditUrl,
+        embedUrl: extractedEditEmbed,
+        streamType: editStreamType || undefined,
+        downloadUrl: editDownloadUrl.trim() || item.downloadUrl || normalizedEditUrl,
+        thumbnailUrl: editThumbnailUrl.trim() || item.thumbnailUrl,
+        artistName:
+          editKind === 'music_audio' || editKind === 'music_video'
+            ? editArtistName.trim()
+            : item.artistName,
+        albumName:
+          editKind === 'music_audio' || editKind === 'music_video'
+            ? editAlbumName.trim()
+            : item.albumName,
+        lyrics:
+          editKind === 'music_audio' || editKind === 'music_video'
+            ? editLyrics.trim()
+            : item.lyrics,
+        description: editDescription.trim(),
+        featured: editFeatured,
+        trending: editTrending,
+        popular: editPopular,
+      };
+
       const res = await qpkFetch<{ item: MediaItem }>(
         `/api/qpk/media/${encodeURIComponent(item.id)}`,
         qpkToken,
         {
           method: 'PUT',
-          body: JSON.stringify({
-            title: editTitle.trim(),
-            category: editCategory.trim() || item.category,
-            qualityBadge: editBadge.trim() || item.qualityBadge,
-            mediaUrl: normalizedEditUrl,
-            description: editDescription.trim(),
-          }),
+          body: JSON.stringify(payload),
         }
       );
       if (isFirebaseSignedIn()) {
         try {
           await updateUploadInFirestore(item.id, {
-            title: editTitle.trim(),
-            category: editCategory.trim() || item.category,
-            qualityBadge: editBadge.trim() || item.qualityBadge,
-            mediaUrl: normalizedEditUrl,
-            description: editDescription.trim(),
+            title: payload.title,
+            category: payload.category,
+            qualityBadge: payload.qualityBadge,
+            mediaUrl: payload.mediaUrl,
+            description: payload.description,
           });
         } catch {
           // Non-blocking when item is not owned in Firestore
@@ -623,6 +891,7 @@ export function QpkDashboardPage({
       setMediaList((prev) => prev.map((m) => (m.id === item.id ? res.item : m)));
       onMediaChanged();
       setEditingId(null);
+      setEditingItem(null);
     } catch (err) {
       setLibError(err instanceof Error ? err.message : 'Unable to update item.');
     } finally {
@@ -879,7 +1148,7 @@ export function QpkDashboardPage({
       setSyncStatus(res.status);
       setNewFeedLabel('');
       setNewFeedUrl('');
-      setSyncMsg('Feed source saved — all media and Agasobanuye sync automatically every 20 minutes daily.');
+      setSyncMsg('Feed source saved — all media and Agasobanuye sync automatically every 5 minutes daily all year.');
     } catch (err) {
       setSyncMsg(err instanceof Error ? err.message : 'Unable to add feed source.');
     } finally {
@@ -1330,6 +1599,63 @@ export function QpkDashboardPage({
               </div>
             </div>
 
+            {/* Country + Multi-Select Genres (Action, Fantasy, Drama, Musical, Comedy, Horror, Animation, Cartoon, Adventure, Series) */}
+            <div className="grid gap-3.5 rounded-2xl border border-white/10 bg-[#050806] p-3.5 lg:grid-cols-12">
+              <div className="space-y-1.5 lg:col-span-4">
+                <label className="block text-xs font-semibold text-white">Country</label>
+                <select
+                  value={uploadCountry}
+                  onChange={(e) => setUploadCountry(e.target.value)}
+                  className="w-full rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                >
+                  {MEDIA_COUNTRIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                  <option value="Other">Other Country...</option>
+                </select>
+                {uploadCountry === 'Other' ? (
+                  <input
+                    type="text"
+                    value={uploadCustomCountry}
+                    onChange={(e) => setUploadCustomCountry(e.target.value)}
+                    placeholder="Type country name"
+                    className="w-full rounded-xl border border-white/15 bg-[#0B110D] px-3 py-1.5 text-xs text-white outline-none focus:border-[#00FF66]"
+                  />
+                ) : null}
+              </div>
+
+              <div className="space-y-2 lg:col-span-8">
+                <label className="block text-xs font-semibold text-white">
+                  Genres (Select one or more)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {MEDIA_GENRES.map((genre) => {
+                    const active = uploadGenres.includes(genre);
+                    return (
+                      <button
+                        key={genre}
+                        type="button"
+                        onClick={() => {
+                          toggleGenreTag(uploadGenres, setUploadGenres, genre);
+                          if (!active) setCategory(genre);
+                          if (genre === 'Series') setVideoType('Serie gusa');
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'border-[#00FF66] bg-[#00FF66] text-[#050806]'
+                            : 'border-white/15 bg-[#0B110D] text-neutral-300 hover:border-[#00FF66]/45 hover:text-white'
+                        }`}
+                      >
+                        {genre}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             {kind === 'agasobanuye' ? (
               <div className="space-y-3 rounded-2xl border border-[#00FF66]/20 bg-[#050806] p-3.5">
                 <p className="text-[11px] font-semibold text-[#00FF66]">
@@ -1472,22 +1798,51 @@ export function QpkDashboardPage({
                     />
                   </label>
                 </div>
-                <input
-                  type="url"
-                  value={mediaUrl}
-                  onChange={(e) => setMediaUrl(e.target.value)}
-                  placeholder="YouTube, Vimeo, Dailymotion, Google Drive, Dropbox, Cloudinary, MP4..."
-                  className="w-full rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
-                />
-                {detectedLink ? (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={mediaUrl}
+                    onChange={(e) => {
+                      setMediaUrl(e.target.value);
+                      setResolvedUploadEmbed('');
+                      setResolvedUploadStreamType('');
+                      setResolverUploadNote('');
+                    }}
+                    placeholder="Paste ANY video link, player URL, or <iframe> embed code..."
+                    className="min-w-0 flex-1 rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                  />
+                  <button
+                    type="button"
+                    disabled={resolvingUploadLink || !mediaUrl.trim()}
+                    onClick={() => void resolveLinkWithServer(mediaUrl, 'upload')}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#00FF66]/45 bg-[#00FF66]/10 px-2.5 py-2 text-[11px] font-bold text-[#00FF66] hover:bg-[#00FF66]/20 disabled:opacity-50"
+                  >
+                    <MagnifyingGlass size={13} weight="bold" />
+                    {resolvingUploadLink ? 'Finding...' : 'Find Player'}
+                  </button>
+                </div>
+                {resolverUploadNote ? (
+                  <p className="text-[10px] font-semibold text-[#00FF66]">{resolverUploadNote}</p>
+                ) : detectedLink ? (
                   <p className="text-[10px] font-semibold text-[#00FF66]">
-                    Link ready · Auto-masked for PK All player (source watermark hidden)
+                    {detectedLink.provider === 'player'
+                      ? `Embedded player detected (${detectedLink.label}) — plays exact link inside PK All`
+                      : `Link ready (${detectedLink.label}) — plays exact source (never swapped to YouTube)`}
                   </p>
                 ) : (
                   <p className="text-[10px] text-neutral-400">
-                    Supports any link — YouTube, Vimeo, Dailymotion, TikTok, Instagram, Facebook, Drive, Dropbox, Cloudinary, MP4/WebM/MP3
+                    Supports any link, &quot;player&quot; URLs, &lt;iframe&gt; embed code, HLS .m3u8, MP4, Drive, Dropbox, Vimeo, Dailymotion, TikTok, etc.
                   </p>
                 )}
+                {resolvedUploadEmbed ? (
+                  <input
+                    type="text"
+                    value={resolvedUploadEmbed}
+                    onChange={(e) => setResolvedUploadEmbed(e.target.value)}
+                    placeholder="Resolved player embed URL"
+                    className="w-full rounded-xl border border-[#00FF66]/35 bg-[#0B110D] px-3 py-1.5 font-mono-tabular text-[11px] text-[#00FF66] outline-none focus:border-[#00FF66]"
+                  />
+                ) : null}
                 <input
                   type="url"
                   value={downloadUrl}
@@ -1551,9 +1906,11 @@ export function QpkDashboardPage({
                   <WatermarkPlayer
                     mediaId="qpk-live-preview"
                     title={title.trim() || 'PK All Preview'}
-                    subtitle="Clean In-App Preview · Source watermark masked"
+                    subtitle="Exact Link In-App Preview"
                     thumbnailUrl={thumbnailUrl || autoWallpaperUrl || HERO_TRAILER_IMG}
-                    mediaUrl={detectedLink?.normalizedUrl || mediaUrl.trim()}
+                    mediaUrl={detectedLink?.normalizedUrl || extractUrlFromEmbedSnippet(mediaUrl.trim())}
+                    embedUrlOverride={resolvedUploadEmbed || undefined}
+                    streamTypeOverride={resolvedUploadStreamType || undefined}
                     qualityBadge={qualityBadge || 'HD'}
                     isPremium={false}
                     alwaysWatermark
@@ -1817,7 +2174,6 @@ export function QpkDashboardPage({
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filteredLibrary.map((item) => {
-                const isEditing = editingId === item.id;
                 const isAddingEp = epTargetId === item.id;
                 const isDeleting = confirmDeleteId === item.id;
 
@@ -1844,65 +2200,7 @@ export function QpkDashboardPage({
                       </div>
                     </div>
 
-                    {isEditing ? (
-                      <div className="space-y-2 border-t border-white/10 pt-2">
-                        <input
-                          type="text"
-                          value={editTitle}
-                          onChange={(e) => setEditTitle(e.target.value)}
-                          placeholder="Title"
-                          className="w-full rounded-lg border border-white/15 bg-[#050806] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00FF66]"
-                        />
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            value={editCategory}
-                            onChange={(e) => setEditCategory(e.target.value)}
-                            placeholder="Category"
-                            className="rounded-lg border border-white/15 bg-[#050806] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00FF66]"
-                          />
-                          <input
-                            type="text"
-                            value={editBadge}
-                            onChange={(e) => setEditBadge(e.target.value)}
-                            placeholder="Badge"
-                            className="rounded-lg border border-white/15 bg-[#050806] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00FF66]"
-                          />
-                        </div>
-                        <input
-                          type="url"
-                          value={editMediaUrl}
-                          onChange={(e) => setEditMediaUrl(e.target.value)}
-                          placeholder="Stream URL"
-                          className="w-full rounded-lg border border-white/15 bg-[#050806] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00FF66]"
-                        />
-                        <textarea
-                          rows={2}
-                          value={editDescription}
-                          onChange={(e) => setEditDescription(e.target.value)}
-                          placeholder="Description"
-                          className="w-full rounded-lg border border-white/15 bg-[#050806] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#00FF66]"
-                        />
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            className="rounded-lg border border-white/15 px-2.5 py-1 text-[10px] font-semibold text-neutral-300"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            disabled={savingEdit}
-                            onClick={() => void handleSaveEdit(item)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#00FF66] px-2.5 py-1 text-[10px] font-bold text-[#050806]"
-                          >
-                            <Check size={11} weight="bold" />
-                            {savingEdit ? 'Saving...' : 'Save'}
-                          </button>
-                        </div>
-                      </div>
-                    ) : isAddingEp ? (
+                    {isAddingEp ? (
                       <div className="space-y-2 border-t border-white/10 pt-2">
                         <div className="grid grid-cols-2 gap-2">
                           <input
@@ -1975,19 +2273,18 @@ export function QpkDashboardPage({
                           </div>
                         ) : (
                           <>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setEditingId(item.id);
-                                  setEditTitle(item.title);
-                                  setEditCategory(item.category);
-                                  setEditBadge(item.qualityBadge || 'HD');
-                                  setEditMediaUrl(item.mediaUrl || '');
-                                  setEditDescription(item.description || '');
-                                  setEpTargetId(null);
-                                  setConfirmDeleteId(null);
-                                }}
+                                onClick={() => setWatchItem(item)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#00FF66] px-2.5 py-1 text-[10px] font-bold text-[#050806] hover:bg-[#00E676]"
+                              >
+                                <Play size={10} weight="fill" />
+                                Watch
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openFullEditModal(item)}
                                 className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-2 py-1 text-[10px] font-semibold text-neutral-200 hover:border-[#00FF66]/45 hover:text-[#00FF66]"
                               >
                                 <PencilSimple size={11} weight="duotone" />
@@ -2393,12 +2690,12 @@ export function QpkDashboardPage({
               </div>
             </div>
 
-            {/* Automated 20-Minute Daily Feed Sync Manager (Owner Only) */}
+            {/* Automated 5-Minute Daily Feed Sync Manager (Owner Only) */}
             <div className="space-y-4 rounded-3xl border border-[#00FF66]/25 bg-[#0B110D] p-5 lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-sm font-bold text-white">
-                    Auto-Sync Feed Schedule (Every 20 Minutes Daily)
+                    Auto-Sync Feed Schedule (Every 5 Minutes Daily · All Year)
                   </h2>
                   <p className="mt-0.5 text-[11px] text-neutral-400">
                     Automatically pulls only fresh direct media (no old releases) into Agasobanuyekeinnow, Trailers, Gaming, Sports Highlights, Short Reels, Global Comedy (TikTok / Instagram / Facebook), Everyday Life Tricks &amp; Tips &amp; Music — with description, year, translator portrait, country, lyrics, download links, and PK All branding.
@@ -2419,10 +2716,10 @@ export function QpkDashboardPage({
                 <div className="rounded-xl border border-white/10 bg-[#050806] p-3">
                   <p className="text-[10px] text-neutral-400">Interval</p>
                   <p className="font-mono-tabular mt-0.5 font-bold text-[#00FF66]">
-                    Every 20 min · Daily
+                    Every 5 min · Daily
                   </p>
                   <p className="text-[10px] text-neutral-400">
-                    {syncStatus?.permanentStorage ? 'Permanent storage' : 'Continuous sync'}
+                    {syncStatus?.permanentStorage ? 'Permanent storage · 365 days/yr' : 'Continuous sync · 288/day'}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/10 bg-[#050806] p-3">
@@ -2651,6 +2948,476 @@ export function QpkDashboardPage({
           />
         ) : null}
       </main>
+
+      {/* Watch Uploaded Video Modal (plays exact link or embedded player inside QPK) */}
+      {watchItem ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
+          onClick={() => setWatchItem(null)}
+        >
+          <div
+            className="w-full max-w-3xl space-y-3 rounded-2xl border border-[#00FF66]/40 bg-[#050806] p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-display text-sm font-bold text-white">
+                  {watchItem.title}
+                </p>
+                <p className="truncate text-[11px] text-neutral-400">
+                  {watchItem.country ? `${watchItem.country} · ` : ''}
+                  {watchItem.genres?.length ? watchItem.genres.join(', ') : watchItem.category} ·{' '}
+                  {watchItem.year}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = watchItem;
+                    setWatchItem(null);
+                    openFullEditModal(target);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#00FF66]/40 bg-[#00FF66]/10 px-3 py-1.5 text-xs font-bold text-[#00FF66] hover:bg-[#00FF66]/20"
+                >
+                  <PencilSimple size={13} weight="duotone" />
+                  Edit Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWatchItem(null)}
+                  aria-label="Close watch modal"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                >
+                  <X size={16} weight="bold" />
+                </button>
+              </div>
+            </div>
+
+            <WatermarkPlayer
+              mediaId={`qpk-watch-${watchItem.id}`}
+              title={watchItem.title}
+              subtitle={`${watchItem.translatorName || watchItem.creatorName || 'Qpk Official'} · ${watchItem.year}`}
+              thumbnailUrl={watchItem.thumbnailUrl || HERO_TRAILER_IMG}
+              mediaUrl={watchItem.mediaUrl}
+              embedUrlOverride={watchItem.embedUrl}
+              streamTypeOverride={watchItem.streamType}
+              downloadUrl={watchItem.downloadUrl}
+              qualityBadge={watchItem.qualityBadge || 'HD'}
+              isPremium={false}
+              alwaysWatermark
+              autoPlay
+              onRequestPremium={() => {}}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Full Edit Video Modal (All Requirements: Country, Genres, Wallpaper URL, Player Link, Type, Translator, Lyrics, Flags) */}
+      {editingItem ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 backdrop-blur-sm sm:p-5"
+          onClick={() => {
+            setEditingItem(null);
+            setEditingId(null);
+          }}
+        >
+          <div
+            className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#00FF66]/40 bg-[#0B110D] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  Edit Video Details
+                </h2>
+                <p className="text-[11px] text-neutral-400">
+                  Update link, embedded player URL, wallpaper, country, genres, and metadata.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const previewTarget: MediaItem = {
+                      ...editingItem,
+                      title: editTitle || editingItem.title,
+                      mediaUrl: extractUrlFromEmbedSnippet(editMediaUrl) || editMediaUrl,
+                      embedUrl: editEmbedUrl
+                        ? extractUrlFromEmbedSnippet(editEmbedUrl)
+                        : undefined,
+                      streamType: editStreamType || undefined,
+                      thumbnailUrl: editThumbnailUrl || editingItem.thumbnailUrl,
+                      qualityBadge: editBadge || editingItem.qualityBadge,
+                    };
+                    setWatchItem(previewTarget);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#00FF66]/40 bg-[#00FF66]/10 px-3 py-1.5 text-xs font-bold text-[#00FF66] hover:bg-[#00FF66]/20"
+                >
+                  <Play size={12} weight="fill" />
+                  Watch
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingItem(null);
+                    setEditingId(null);
+                  }}
+                  aria-label="Close edit modal"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                >
+                  <X size={16} weight="bold" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300">Title *</label>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300">Section</label>
+                  <select
+                    value={editKind}
+                    onChange={(e) => setEditKind(e.target.value as MediaKind)}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                  >
+                    {QPK_KINDS.map((k) => (
+                      <option key={k.kind} value={k.kind}>
+                        {k.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Country + Year + Duration + Quality Badge */}
+              <div className="grid gap-3 sm:grid-cols-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-neutral-300">Country</label>
+                  <div className="mt-1 flex gap-2">
+                    <select
+                      value={editCountry}
+                      onChange={(e) => setEditCountry(e.target.value)}
+                      className="flex-1 rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    >
+                      {MEDIA_COUNTRIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                      <option value="Other">Other Country...</option>
+                    </select>
+                    {editCountry === 'Other' ? (
+                      <input
+                        type="text"
+                        value={editCustomCountry}
+                        onChange={(e) => setEditCustomCountry(e.target.value)}
+                        placeholder="Custom country"
+                        className="w-36 rounded-xl border border-white/15 bg-[#050806] px-2.5 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                      />
+                    ) : null}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300">Year</label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={editYear}
+                    onChange={(e) => setEditYear(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-neutral-300">Quality Badge</label>
+                  <input
+                    type="text"
+                    value={editBadge}
+                    onChange={(e) => setEditBadge(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                  />
+                </div>
+              </div>
+
+              {/* Multi-Select Genres */}
+              <div className="space-y-2 rounded-2xl border border-white/10 bg-[#050806] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-white">
+                    Genres (Action, Fantasy, Drama, Musical, Comedy, Horror, Animation, Cartoon, Adventure, Series)
+                  </label>
+                  <input
+                    type="text"
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    placeholder="Primary category"
+                    className="w-40 rounded-lg border border-white/15 bg-[#0B110D] px-2.5 py-1 text-[11px] text-white outline-none focus:border-[#00FF66]"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {MEDIA_GENRES.map((genre) => {
+                    const active = editGenres.includes(genre);
+                    return (
+                      <button
+                        key={genre}
+                        type="button"
+                        onClick={() => {
+                          toggleGenreTag(editGenres, setEditGenres, genre);
+                          if (!active) setEditCategory(genre);
+                          if (genre === 'Series') setEditVideoType('Serie gusa');
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'border-[#00FF66] bg-[#00FF66] text-[#050806]'
+                            : 'border-white/15 bg-[#0B110D] text-neutral-300 hover:border-[#00FF66]/45 hover:text-white'
+                        }`}
+                      >
+                        {genre}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Agasobanuye Type / Translator */}
+              {editKind === 'agasobanuye' ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300">Video Type</label>
+                    <select
+                      value={editVideoType}
+                      onChange={(e) =>
+                        setEditVideoType(
+                          e.target.value === 'Serie gusa' ? 'Serie gusa' : 'Filme gusa'
+                        )
+                      }
+                      className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    >
+                      <option value="Filme gusa">Filme gusa (Single Movie)</option>
+                      <option value="Serie gusa">Serie gusa (Series)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300">Translator</label>
+                    <select
+                      value={editTranslatorName}
+                      onChange={(e) => setEditTranslatorName(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    >
+                      {TRANSLATORS.map((t) => (
+                        <option key={t.id} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-neutral-300">Duration</label>
+                    <input
+                      type="text"
+                      value={editDuration}
+                      onChange={(e) => setEditDuration(e.target.value)}
+                      placeholder="01:45:00"
+                      className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Video / Player Link + Embedded Player URL */}
+              <div className="space-y-2.5 rounded-2xl border border-white/10 bg-[#050806] p-3.5">
+                <label className="block text-xs font-semibold text-white">
+                  Video / Player Link (accepts URL or &lt;iframe&gt; embed code)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={editMediaUrl}
+                    onChange={(e) => {
+                      setEditMediaUrl(e.target.value);
+                      setResolverEditNote('');
+                    }}
+                    placeholder="Paste video link, player URL, or <iframe> code..."
+                    className="min-w-0 flex-1 rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                  />
+                  <button
+                    type="button"
+                    disabled={resolvingEditLink || !editMediaUrl.trim()}
+                    onClick={() => void resolveLinkWithServer(editMediaUrl, 'edit')}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#00FF66]/45 bg-[#00FF66]/10 px-3 py-2 text-xs font-bold text-[#00FF66] hover:bg-[#00FF66]/20 disabled:opacity-50"
+                  >
+                    <MagnifyingGlass size={13} weight="bold" />
+                    {resolvingEditLink ? 'Finding...' : 'Find Player'}
+                  </button>
+                </div>
+                {resolverEditNote ? (
+                  <p className="text-[11px] font-semibold text-[#00FF66]">{resolverEditNote}</p>
+                ) : null}
+
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] text-neutral-400">
+                      Direct Player / Embed URL (optional override)
+                    </label>
+                    <input
+                      type="text"
+                      value={editEmbedUrl}
+                      onChange={(e) => {
+                        setEditEmbedUrl(e.target.value);
+                        setEditStreamType(e.target.value.trim() ? 'embed' : '');
+                      }}
+                      placeholder="https://.../player/..."
+                      className="mt-1 w-full rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-neutral-400">Download URL</label>
+                    <input
+                      type="url"
+                      value={editDownloadUrl}
+                      onChange={(e) => setEditDownloadUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="mt-1 w-full rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Wallpaper URL + Upload Pic + Live Preview */}
+              <div className="space-y-2 rounded-2xl border border-white/10 bg-[#050806] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-white">
+                    Wallpaper / Poster URL
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#00FF66]/45 bg-[#00FF66]/10 px-2.5 py-1 text-[10px] font-bold text-[#00FF66] hover:bg-[#00FF66]/20">
+                    <Image size={12} weight="bold" />
+                    {uploadingEditPic ? 'Uploading...' : 'Upload Pic File'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleEditPicPick(e)}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <img
+                    src={editThumbnailUrl || HERO_TRAILER_IMG}
+                    alt={editTitle || 'Wallpaper preview'}
+                    referrerPolicy="no-referrer"
+                    className="h-20 w-32 shrink-0 rounded-xl border border-white/10 bg-black object-cover"
+                  />
+                  <input
+                    type="url"
+                    value={editThumbnailUrl}
+                    onChange={(e) => setEditThumbnailUrl(e.target.value)}
+                    placeholder="Paste wallpaper / poster HTTPS image URL..."
+                    className="min-w-0 flex-1 rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                  />
+                </div>
+              </div>
+
+              {/* Music fields */}
+              {editKind === 'music_audio' || editKind === 'music_video' ? (
+                <div className="space-y-2.5 rounded-2xl border border-white/10 bg-[#050806] p-3.5">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={editArtistName}
+                      onChange={(e) => setEditArtistName(e.target.value)}
+                      placeholder="Artist name"
+                      className="rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    />
+                    <input
+                      type="text"
+                      value={editAlbumName}
+                      onChange={(e) => setEditAlbumName(e.target.value)}
+                      placeholder="Album name"
+                      className="rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                    />
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={editLyrics}
+                    onChange={(e) => setEditLyrics(e.target.value)}
+                    placeholder="Lyrics (plain or timestamped LRC)"
+                    className="w-full rounded-xl border border-white/15 bg-[#0B110D] px-3 py-2 font-mono-tabular text-[11px] text-white outline-none focus:border-[#00FF66]"
+                  />
+                </div>
+              ) : null}
+
+              <div>
+                <label className="block text-xs font-medium text-neutral-300">Description</label>
+                <textarea
+                  rows={3}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-white/15 bg-[#050806] px-3 py-2 text-xs text-white outline-none focus:border-[#00FF66]"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-neutral-200">
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={editFeatured}
+                    onChange={(e) => setEditFeatured(e.target.checked)}
+                    className="accent-[#00FF66]"
+                  />
+                  Featured
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={editTrending}
+                    onChange={(e) => setEditTrending(e.target.checked)}
+                    className="accent-[#00FF66]"
+                  />
+                  Trending
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={editPopular}
+                    onChange={(e) => setEditPopular(e.target.checked)}
+                    className="accent-[#00FF66]"
+                  />
+                  Popular
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingItem(null);
+                    setEditingId(null);
+                  }}
+                  className="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-neutral-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingEdit || !editTitle.trim()}
+                  onClick={() => void handleSaveEdit(editingItem)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#00FF66] px-5 py-2 text-xs font-bold text-[#050806] hover:bg-[#00E676] disabled:opacity-60"
+                >
+                  <Check size={14} weight="bold" />
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Fullscreen Uncropped Screenshot Zoom Modal */}
       {zoomScreenshot ? (

@@ -118,10 +118,13 @@ export interface MediaItem {
   title: string;
   subtitle?: string;
   category: string;
+  genres?: string[];
   year: string;
   description: string;
   thumbnailUrl: string;
   mediaUrl: string;
+  embedUrl?: string;
+  streamType?: 'direct' | 'embed' | 'hls';
   downloadUrl: string;
   movieAddress?: string;
   qualityBadge?: string;

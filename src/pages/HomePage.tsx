@@ -251,7 +251,7 @@ export function HomePage({
     {
       eyebrow: 'Welcome to PK All · Sports Desk',
       title: 'Every goal. Every buzzer. Live.',
-      caption: 'Follow matchday scores, player spotlights, embedded highlights, and live entertainment updates refreshed every 20 minutes.',
+      caption: 'Follow matchday scores, player spotlights, embedded highlights, and live entertainment updates refreshed every 5 minutes.',
       bgImg: SPORTS_STADIUM_IMG,
       primaryLabel: 'Open Sports Center',
       primaryTarget: 'sports',
@@ -638,6 +638,8 @@ export function HomePage({
                   subtitle={activeTrailer.subtitle}
                   thumbnailUrl={activeTrailer.thumbnailUrl}
                   mediaUrl={activeTrailer.mediaUrl}
+                  embedUrlOverride={activeTrailer.embedUrl}
+                  streamTypeOverride={activeTrailer.streamType}
                   qualityBadge={activeTrailer.qualityBadge}
                   isPremium={isPremium}
                   alwaysWatermark={isUploadedMedia(activeTrailer)}
@@ -907,6 +909,8 @@ export function HomePage({
               subtitle={activeGaming.subtitle}
               thumbnailUrl={activeGaming.thumbnailUrl}
               mediaUrl={activeGaming.mediaUrl}
+              embedUrlOverride={activeGaming.embedUrl}
+              streamTypeOverride={activeGaming.streamType}
               qualityBadge="8K"
               isPremium={isPremium}
               alwaysWatermark={isUploadedMedia(activeGaming)}
@@ -930,7 +934,7 @@ export function HomePage({
                 </h2>
                 <p className="flex items-center gap-1.5 text-[11px] text-neutral-400">
                   <Clock size={12} weight="duotone" className="text-[#00FF66]" />
-                  <span>Auto-updated every 20 minutes · Next drop in {formatRemainingTime(nextNewsSyncAt)}</span>
+                  <span>Auto-updated every 5 minutes · Next drop in {formatRemainingTime(nextNewsSyncAt)}</span>
                 </p>
               </div>
             </div>

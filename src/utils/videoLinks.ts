@@ -13,8 +13,48 @@ export type VideoLinkProvider =
   | 'wistia'
   | 'twitch'
   | 'dropbox'
+  | 'player'
   | 'direct'
   | 'external';
+
+export const MEDIA_GENRES = [
+  'Action',
+  'Fantasy',
+  'Drama',
+  'Musical',
+  'Comedy',
+  'Horror',
+  'Animation',
+  'Cartoon',
+  'Adventure',
+  'Series',
+] as const;
+
+export const MEDIA_COUNTRIES = [
+  'Rwanda',
+  'Burundi',
+  'Kenya',
+  'Uganda',
+  'Tanzania',
+  'DRC',
+  'Nigeria',
+  'South Africa',
+  'Ghana',
+  'USA',
+  'United Kingdom',
+  'France',
+  'Canada',
+  'India',
+  'South Korea',
+  'China',
+  'Japan',
+  'Turkey',
+  'Spain',
+  'Germany',
+  'Brazil',
+  'Mexico',
+  'International',
+] as const;
 
 export interface VideoLinkInfo {
   provider: VideoLinkProvider;
@@ -38,7 +78,82 @@ const EMBED_ONLY_PROVIDERS = new Set<VideoLinkProvider>([
   'streamable',
   'wistia',
   'twitch',
+  'player',
 ]);
+
+const KNOWN_PLAYER_HOST_RE =
+  /(^|\.)(streamtape|doodstream|dood|ds2play|d0000d|d000d|mixdrop|filemoon|voe\.sx|vidsrc|hglink|streamwish|wishfast|vidhide|luluvdo|lulustream|mp4upload|upstream|embedgram|vidplay|rabbitstream|megacloud|superembed|2embed|autoembed|vidlink|smashystream|playerwish|earnvid|awish|filelions|sendvid|rutube|bitchute|rumble|odysee|vidyard|brightcove|jwplatform|jwpcdn|ok\.ru|vk\.com|my\.mail\.ru|sibnet|uqload|netu|waaw|hqq|vidoza|streamlare|streamhub|videovard|wolfstream|playtube|vtube|vembed|embedsu|multiembed|moviesapi|flixhq|paterofirms|rebamovie|oshakur|agasobanuyenow)\b/i;
+
+/**
+ * Extracts a clean HTTP(S) URL from raw text or pasted HTML snippets like
+ * `<iframe src="https://example.com/player/abc"></iframe>`, `<video src="...">`, or `<source src="...">`.
+ */
+export function extractUrlFromEmbedSnippet(rawInput: string): string {
+  const input = (rawInput || '').trim();
+  if (!input) return '';
+  if (/^https?:\/\/\S+$/i.test(input)) return input;
+  if (input.startsWith('data:video/') || input.startsWith('data:audio/')) return input;
+
+  // Decode common HTML entities inside pasted embed code
+  const decoded = input
+    .replace(/&amp;/gi, '&')
+    .replace(/&#x2f;/gi, '/')
+    .replace(/&#47;/gi, '/');
+
+  // Prefer src attribute inside iframe / video / source tags
+  const srcMatches: string[] = [];
+  const srcRe = /\b(?:iframe|video|source|embed)[^>]*?\b(?:src|data-src|data-player|data-embed)\s*=\s*["']((?:https?:)?\/\/[^"'\s>]+)["']/gi;
+  let m: RegExpExecArray | null;
+  while ((m = srcRe.exec(decoded)) !== null) {
+    const candidate = m[1].startsWith('//') ? `https:${m[1]}` : m[1];
+    srcMatches.push(candidate);
+  }
+  if (srcMatches.length > 0) {
+    const playerFirst = srcMatches.find((u) => /player|embed|\/e\/|\/v\/|\.m3u8|\.mp4/i.test(u));
+    return playerFirst ?? srcMatches[0] ?? input;
+  }
+
+  // Fallback: extract any protocol-relative or http(s) URL inside text
+  const urlMatches = decoded.match(/https?:\/\/[^\s"'<>]+/gi) || [];
+  if (urlMatches.length > 0) {
+    const playerFirst = urlMatches.find((u) => /player|embed|\/e\/|\/v\/|\.m3u8|\.mp4/i.test(u));
+    return playerFirst ?? urlMatches[0] ?? input;
+  }
+
+  return input;
+}
+
+/**
+ * Returns true if the URL looks like an embedded web player (especially URLs containing "player"
+ * in the middle of the host/path/query, "/embed/", "/e/", or known video-hosting player domains).
+ */
+export function isLikelyEmbedPlayerUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    // Never treat direct video/audio files as iframe embeds
+    if (DIRECT_MEDIA_RE.test(parsed.pathname + parsed.search)) return false;
+    const host = parsed.hostname.toLowerCase();
+    const full = `${host}${parsed.pathname}${parsed.search}`.toLowerCase();
+
+    // Hyperfocus: URLs with "player" inside host/path/query (e.g. player.site.com, /player/123, ?player=1)
+    if (/(^|[./_-])player([./_=?&-]|$)/i.test(full)) return true;
+    // Standard embed path patterns
+    if (/\/(embed|embeds|e|videoembed|iframe|play|vplayer|jwplayer|watch-embed)\b/i.test(parsed.pathname)) {
+      return true;
+    }
+    if (host.includes('archive.org') && parsed.pathname.includes('/embed/')) return true;
+    if (host.includes('mega.nz') && parsed.pathname.includes('/embed/')) return true;
+    if (host.includes('ok.ru') && parsed.pathname.includes('videoembed')) return true;
+    if (host.includes('vk.com') && parsed.pathname.includes('video_ext')) return true;
+    if (KNOWN_PLAYER_HOST_RE.test(host) && !/\.(jpg|jpeg|png|webp|gif|svg)$/i.test(parsed.pathname)) {
+      return /embed|\/e\/|\/v\/|video|watch|player|file|d\//i.test(parsed.pathname + parsed.search);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export function isEmbedOnlyVideoProvider(provider: VideoLinkProvider): boolean {
   return EMBED_ONLY_PROVIDERS.has(provider);
@@ -91,6 +206,8 @@ export function getEmbedCropScaleClass(provider?: VideoLinkProvider | null): str
       return 'scale-[1.10]';
     case 'gdrive':
       return 'scale-[1.02]';
+    case 'player':
+      return 'scale-100';
     default:
       return 'scale-[1.06]';
   }
@@ -305,7 +422,7 @@ function buildCloudinaryVideoPoster(rawUrl: string): string | null {
 }
 
 export function isValidAnyMediaLink(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
+  const trimmed = extractUrlFromEmbedSnippet(rawUrl);
   if (!trimmed) return false;
   if (trimmed.startsWith('data:video/') || trimmed.startsWith('data:audio/')) {
     return trimmed.length < 18_000_000;
@@ -319,7 +436,7 @@ export function isValidAnyMediaLink(rawUrl: string): boolean {
 }
 
 export function detectVideoLink(rawUrl: string): VideoLinkInfo | null {
-  const trimmed = rawUrl.trim();
+  const trimmed = extractUrlFromEmbedSnippet(rawUrl);
   if (!trimmed) return null;
 
   let parsed: URL;
@@ -521,7 +638,7 @@ export function detectVideoLink(rawUrl: string): VideoLinkInfo | null {
     };
   }
 
-  // Direct video/audio files from any host (Archive.org, CDN, S3, Firebase Storage, BunnyCDN, etc.)
+  // Direct video/audio files from any host (Archive.org, CDN, S3, Firebase Storage, BunnyCDN, HLS .m3u8, etc.)
   if (DIRECT_MEDIA_RE.test(parsed.pathname + parsed.search)) {
     return {
       provider: 'direct',
@@ -534,7 +651,20 @@ export function detectVideoLink(rawUrl: string): VideoLinkInfo | null {
     };
   }
 
-  // Any other valid HTTPS/HTTP media link
+  // Generic embedded player links (URLs containing "player", "/embed/", "/e/", or known video hosts)
+  if (isLikelyEmbedPlayerUrl(trimmed)) {
+    return {
+      provider: 'player',
+      label: host.replace(/^www\./, '').slice(0, 24) || 'Web Player',
+      normalizedUrl: trimmed,
+      embedUrl: trimmed,
+      directStreamUrl: null,
+      autoPosterUrl: null,
+      videoId: null,
+    };
+  }
+
+  // Any other valid HTTPS/HTTP media link (kept verbatim — NEVER swapped to YouTube!)
   return {
     provider: 'external',
     label: host.replace(/^www\./, '').slice(0, 24) || 'External Link',

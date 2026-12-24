@@ -564,6 +564,8 @@ export function MusicPage({ user, media, onOpenPremium, onShareItem, onNavigate 
                   subtitle={`${activeVideo.artistName || activeVideo.creatorName} · ${activeVideo.category}`}
                   thumbnailUrl={activeVideo.thumbnailUrl}
                   mediaUrl={activeVideo.mediaUrl}
+                  embedUrlOverride={activeVideo.embedUrl}
+                  streamTypeOverride={activeVideo.streamType}
                   qualityBadge="1080P"
                   durationSec={parseDurationToSec(activeVideo.duration)}
                   isPremium={isPremium}

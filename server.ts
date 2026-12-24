@@ -71,10 +71,12 @@ import {
 } from './src/utils/billing.ts';
 import {
   detectVideoLink,
+  extractUrlFromEmbedSnippet,
   getDirectDownloadUrl,
   inferMediaExtension,
   isEmbedOnlyVideoProvider,
 } from './src/utils/videoLinks.ts';
+import { resolvePastedMediaLink } from './server/linkResolver.ts';
 import {
   computeEffectiveReelDuration,
   formatDurationClock,
@@ -936,6 +938,24 @@ export function createApiApp(): express.Express {
       return item;
     });
     res.json({ media: items, isRwanda, canWatchAgasobanuye });
+  });
+
+  // Smart Link & Player Resolver (extracts iframe "player" embeds, HLS .m3u8, MP4 & wallpaper from any pasted link)
+  app.post('/api/media/resolve-link', optionalAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const { url } = (req.body || {}) as { url?: string };
+      const raw = typeof url === 'string' ? url.trim() : '';
+      if (!raw || raw.length > 4000) {
+        res.status(400).json({ error: 'Paste a valid HTTPS video link or iframe embed code.' });
+        return;
+      }
+      const resolved = await resolvePastedMediaLink(raw);
+      res.json(resolved);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to inspect that link right now.',
+      });
+    }
   });
 
   // Synced Lyrics Lookup Proxy (LRCLIB free public API — no API key required)
@@ -2129,10 +2149,13 @@ export function createApiApp(): express.Express {
         kind?: MediaKind;
         title?: string;
         category?: string;
+        genres?: string[];
         year?: string;
         description?: string;
         thumbnailUrl?: string;
         mediaUrl?: string;
+        embedUrl?: string;
+        streamType?: 'direct' | 'embed' | 'hls';
         downloadUrl?: string;
         movieAddress?: string;
         qualityBadge?: string;
@@ -2168,13 +2191,51 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const rawMediaInput = (body.mediaUrl || '').trim();
+      const extractedMedia = extractUrlFromEmbedSnippet(rawMediaInput);
       const safeMedia =
-        body.mediaUrl && isSafeMediaUrl(body.mediaUrl) ? body.mediaUrl.trim() : '';
+        extractedMedia && isSafeMediaUrl(extractedMedia) ? extractedMedia.trim() : '';
+
+      let resolvedEmbedUrl: string | undefined =
+        body.embedUrl && isSafeMediaUrl(extractUrlFromEmbedSnippet(body.embedUrl))
+          ? extractUrlFromEmbedSnippet(body.embedUrl).trim()
+          : undefined;
+      let resolvedStreamType: 'direct' | 'embed' | 'hls' | undefined =
+        body.streamType === 'direct' || body.streamType === 'embed' || body.streamType === 'hls'
+          ? body.streamType
+          : undefined;
+      let resolvedWallpaperFromPage: string | null = null;
+
+      // Auto-resolve non-direct pasted links so any player/embed page plays directly (NEVER swapped to YouTube!)
+      if (safeMedia && (!resolvedEmbedUrl || !resolvedStreamType) && /^https?:\/\//i.test(safeMedia)) {
+        try {
+          const resolved = await resolvePastedMediaLink(rawMediaInput || safeMedia);
+          if (!resolvedEmbedUrl && resolved.embedUrl) {
+            resolvedEmbedUrl = resolved.embedUrl;
+          }
+          if (!resolvedStreamType) {
+            resolvedStreamType = resolved.streamType;
+          }
+          if (resolved.wallpaperUrl) {
+            resolvedWallpaperFromPage = resolved.wallpaperUrl;
+          }
+        } catch {
+          // Keep exact pasted URL as-is
+        }
+      }
+
       const detectedLink = safeMedia ? detectVideoLink(safeMedia) : null;
+      if (!resolvedEmbedUrl && detectedLink?.embedUrl) {
+        resolvedEmbedUrl = detectedLink.embedUrl;
+        resolvedStreamType = 'embed';
+      }
+
       const safeThumb =
         body.thumbnailUrl && isSafeMediaUrl(body.thumbnailUrl)
           ? body.thumbnailUrl.trim()
-          : detectedLink?.autoPosterUrl || FAVICON_EMBLEM_URL;
+          : resolvedWallpaperFromPage && isSafeMediaUrl(resolvedWallpaperFromPage)
+            ? resolvedWallpaperFromPage
+            : detectedLink?.autoPosterUrl || FAVICON_EMBLEM_URL;
       const safeDownload =
         body.downloadUrl && isSafeMediaUrl(body.downloadUrl)
           ? body.downloadUrl.trim()
@@ -2187,6 +2248,20 @@ export function createApiApp(): express.Express {
         typeof body.year === 'string' && /^[0-9]{4}$/.test(body.year.trim())
           ? body.year.trim()
           : '2026';
+
+      const cleanGenres = Array.isArray(body.genres)
+        ? Array.from(
+            new Set(
+              body.genres
+                .filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
+                .map((g) => g.trim().slice(0, 32))
+            )
+          ).slice(0, 12)
+        : undefined;
+      const primaryCategory =
+        (body.category || '').trim().slice(0, 64) ||
+        (cleanGenres && cleanGenres[0]) ||
+        'Featured';
 
       const safeWatermarkedDownload = safeMedia
         ? buildCloudinaryWatermarkedUrl(safeMedia, { attachment: true }) || ''
@@ -2201,14 +2276,17 @@ export function createApiApp(): express.Express {
         title: cleanTitle.slice(0, 140),
         subtitle: body.artistName
           ? `${body.artistName.trim()}${body.albumName ? ` · ${body.albumName.trim()}` : ''}`
-          : `${(body.category || 'Featured').trim()} · ${cleanYear}`,
-        category: (body.category || 'Featured').trim().slice(0, 64),
+          : `${primaryCategory} · ${cleanYear}`,
+        category: primaryCategory,
+        genres: cleanGenres && cleanGenres.length > 0 ? cleanGenres : undefined,
         year: cleanYear,
         description:
           (body.description || '').trim().slice(0, 1000) ||
           `${cleanTitle} · Published via Qpk Dashboard.`,
         thumbnailUrl: safeThumb,
         mediaUrl: safeMedia,
+        embedUrl: resolvedEmbedUrl || undefined,
+        streamType: resolvedStreamType || undefined,
         downloadUrl: safeWatermarkedDownload || safeDownload || getDirectDownloadUrl(safeMedia) || safeMedia,
         movieAddress: (body.movieAddress || '').trim().slice(0, 500) || safeMedia,
         qualityBadge: (body.qualityBadge || '4K').trim().slice(0, 32),
@@ -2226,7 +2304,7 @@ export function createApiApp(): express.Express {
                   id: `ep-${crypto.randomUUID()}`,
                   label: (body.qualityBadge?.split('·')[0] || 'S1 EP1').trim(),
                   title: `${cleanTitle} — ${(body.qualityBadge?.split('·')[0] || 'S1 EP1').trim()}`,
-                  mediaUrl: safeMedia,
+                  mediaUrl: resolvedEmbedUrl || safeMedia,
                   quality: body.qualityBadge?.includes('·')
                     ? body.qualityBadge.split('·')[1].trim()
                     : 'HD',
@@ -2299,8 +2377,34 @@ export function createApiApp(): express.Express {
         return;
       }
       const body = req.body as Partial<MediaItem>;
+      const allowedKinds: MediaKind[] = [
+        'trailer',
+        'agasobanuye',
+        'reel',
+        'music_video',
+        'music_audio',
+        'gaming',
+        'sports_player',
+        'news',
+      ];
+      if (body.kind && allowedKinds.includes(body.kind)) {
+        item.kind = body.kind;
+      }
       if (typeof body.title === 'string' && body.title.trim()) {
         item.title = body.title.trim().slice(0, 140);
+      }
+      if (Array.isArray(body.genres)) {
+        const cleanGenres = Array.from(
+          new Set(
+            body.genres
+              .filter((g): g is string => typeof g === 'string' && g.trim().length > 0)
+              .map((g) => g.trim().slice(0, 32))
+          )
+        ).slice(0, 12);
+        item.genres = cleanGenres.length > 0 ? cleanGenres : undefined;
+        if (!body.category && cleanGenres.length > 0) {
+          item.category = cleanGenres[0];
+        }
       }
       if (typeof body.category === 'string' && body.category.trim()) {
         item.category = body.category.trim().slice(0, 64);
@@ -2311,18 +2415,50 @@ export function createApiApp(): express.Express {
       if (typeof body.description === 'string') {
         item.description = body.description.trim().slice(0, 1000);
       }
-      if (typeof body.thumbnailUrl === 'string' && isSafeMediaUrl(body.thumbnailUrl)) {
+      if (typeof body.thumbnailUrl === 'string' && body.thumbnailUrl.trim() && isSafeMediaUrl(body.thumbnailUrl)) {
         item.thumbnailUrl = body.thumbnailUrl.trim();
       }
+      const prevMediaUrl = item.mediaUrl;
       if (typeof body.mediaUrl === 'string') {
+        const extracted = extractUrlFromEmbedSnippet(body.mediaUrl);
         item.mediaUrl =
-          body.mediaUrl.trim() === ''
+          extracted === ''
             ? ''
-            : isSafeMediaUrl(body.mediaUrl)
-              ? body.mediaUrl.trim()
+            : isSafeMediaUrl(extracted)
+              ? extracted.trim()
               : item.mediaUrl;
       }
-      if (typeof body.downloadUrl === 'string' && isSafeMediaUrl(body.downloadUrl)) {
+      if (typeof body.embedUrl === 'string') {
+        const cleanEmbed = extractUrlFromEmbedSnippet(body.embedUrl);
+        item.embedUrl =
+          cleanEmbed === ''
+            ? undefined
+            : isSafeMediaUrl(cleanEmbed)
+              ? cleanEmbed.trim()
+              : item.embedUrl;
+      }
+      if (body.streamType === 'direct' || body.streamType === 'embed' || body.streamType === 'hls') {
+        item.streamType = body.streamType;
+      } else if (body.streamType === undefined && item.mediaUrl !== prevMediaUrl && item.mediaUrl && /^https?:\/\//i.test(item.mediaUrl)) {
+        try {
+          const resolved = await resolvePastedMediaLink(item.mediaUrl);
+          item.embedUrl = resolved.embedUrl || undefined;
+          item.streamType = resolved.streamType;
+          if (!body.thumbnailUrl && resolved.wallpaperUrl && isSafeMediaUrl(resolved.wallpaperUrl)) {
+            item.thumbnailUrl = resolved.wallpaperUrl;
+          }
+        } catch {
+          const det = detectVideoLink(item.mediaUrl);
+          if (det?.embedUrl) {
+            item.embedUrl = det.embedUrl;
+            item.streamType = 'embed';
+          } else {
+            item.embedUrl = undefined;
+            item.streamType = 'direct';
+          }
+        }
+      }
+      if (typeof body.downloadUrl === 'string' && body.downloadUrl.trim() && isSafeMediaUrl(body.downloadUrl)) {
         item.downloadUrl = body.downloadUrl.trim();
       }
       if (typeof body.movieAddress === 'string') {
@@ -2348,6 +2484,10 @@ export function createApiApp(): express.Express {
       }
       if (typeof body.translatorName === 'string') {
         item.translatorName = body.translatorName.trim().slice(0, 80) || undefined;
+        const officialTr = TRANSLATORS.find(
+          (t) => t.name.toLowerCase() === body.translatorName!.trim().toLowerCase()
+        );
+        if (officialTr) item.translatorAvatar = officialTr.avatar;
       }
       if (typeof body.country === 'string') {
         item.country = body.country.trim().slice(0, 64) || undefined;
@@ -2356,7 +2496,7 @@ export function createApiApp(): express.Express {
       if (typeof body.sourceName === 'string') {
         item.sourceName = body.sourceName.trim().slice(0, 80) || undefined;
       }
-      if (typeof body.externalUrl === 'string' && isSafeMediaUrl(body.externalUrl)) {
+      if (typeof body.externalUrl === 'string' && body.externalUrl.trim() && isSafeMediaUrl(body.externalUrl)) {
         item.externalUrl = body.externalUrl.trim();
       }
       if (typeof body.featured === 'boolean') item.featured = body.featured;

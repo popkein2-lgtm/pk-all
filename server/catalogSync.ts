@@ -36,8 +36,8 @@ import {
 } from './hyperfocusDirectory.ts';
 import { loadStore, mirrorToSupabaseIfConfigured, saveStore } from './store.ts';
 
-export const CATALOG_SYNC_INTERVAL_MS = 20 * 60 * 1000; // Every 20 minutes continuously every day
-export const AGASOBANUYE_SYNC_INTERVAL_MS = CATALOG_SYNC_INTERVAL_MS; // Every 20 minutes daily
+export const CATALOG_SYNC_INTERVAL_MS = 5 * 60 * 1000; // Every 5 minutes continuously every day (365 days/year)
+export const AGASOBANUYE_SYNC_INTERVAL_MS = CATALOG_SYNC_INTERVAL_MS; // Every 5 minutes daily
 export const CATALOG_SYNC_BURST_RUNS = 0; // No cooldown pause
 export const CATALOG_SYNC_COOLDOWN_DAYS = 0;
 export const CATALOG_SYNC_COOLDOWN_MS = CATALOG_SYNC_INTERVAL_MS;
@@ -2047,10 +2047,14 @@ export async function runMediaCatalogSync(options: { force?: boolean } = {}): Pr
     const store = await loadStore();
     const now = Date.now();
     const last = store.catalogSyncLastAt || lastSyncAtMemory || 0;
-    const scheduledNextAt =
+    const rawScheduledNextAt =
       store.catalogSyncNextAt ||
       nextSyncAtMemory ||
       (last > 0 ? last + CATALOG_SYNC_INTERVAL_MS : 0);
+    const scheduledNextAt =
+      last > 0 && rawScheduledNextAt > last + CATALOG_SYNC_INTERVAL_MS
+        ? last + CATALOG_SYNC_INTERVAL_MS
+        : rawScheduledNextAt;
     if (!options.force && scheduledNextAt > 0 && now < scheduledNextAt - 30_000) {
       return {
         addedCount: 0,
@@ -2070,7 +2074,7 @@ export async function runMediaCatalogSync(options: { force?: boolean } = {}): Pr
 
     const currentYear = new Date().getFullYear();
 
-    // Approved Rwandan movie source feeds (every 20 minutes daily; never exposed publicly)
+    // Approved Rwandan movie source feeds (every 5 minutes daily; never exposed publicly)
     const defaultRwandaMovieFeeds: CatalogSyncFeedConfig[] = shouldSyncAgasobanuye
       ? DEFAULT_RWANDA_MOVIE_FEEDS.map((f) => ({
           id: f.id,
@@ -2083,8 +2087,8 @@ export async function runMediaCatalogSync(options: { force?: boolean } = {}): Pr
       : [];
 
     // Strict Directory Mode:
-    // - Agasobanuye ONLY from the approved Rwandan websites every 20 minutes daily
-    // - All other media (YouTube/gaming/music/trailers/highlights) strictly from the PDF directory every 20 minutes daily
+    // - Agasobanuye ONLY from the approved Rwandan websites every 5 minutes daily
+    // - All other media (YouTube/gaming/music/trailers/highlights) strictly from the PDF directory every 5 minutes daily
     const candidateBuckets = await Promise.all([
       ...nonAgaFeeds.map((feed) => fetchCustomFeedCandidates(feed)),
       ...(shouldSyncAgasobanuye ? customAgaFeeds.map((feed) => fetchCustomFeedCandidates(feed)) : []),
@@ -2326,7 +2330,7 @@ export async function runMediaCatalogSync(options: { force?: boolean } = {}): Pr
     // Heal any previously stored placeholder thumbnails/empty URLs so every card shows original video wallpaper.
     store.media = store.media.map(upgradeMediaItemPoster);
 
-    // Continuous daily schedule: ALL media including Agasobanuye every 20 minutes
+    // Continuous daily schedule: ALL media including Agasobanuye every 5 minutes all year
     const nextSyncAt = now + CATALOG_SYNC_INTERVAL_MS;
     const nextAgaAt = shouldSyncAgasobanuye
       ? now + AGASOBANUYE_SYNC_INTERVAL_MS
@@ -2368,20 +2372,28 @@ function buildStatus(store: {
   catalogSyncFeeds?: CatalogSyncFeedConfig[];
 }): CatalogSyncStatus {
   const lastSyncAt = store.catalogSyncLastAt || lastSyncAtMemory || null;
-  const nextSyncAt =
+  const rawNextSyncAt =
     store.catalogSyncNextAt ||
     nextSyncAtMemory ||
     (lastSyncAt ? lastSyncAt + CATALOG_SYNC_INTERVAL_MS : Date.now() + CATALOG_SYNC_INTERVAL_MS);
+  const nextSyncAt =
+    lastSyncAt && rawNextSyncAt > lastSyncAt + CATALOG_SYNC_INTERVAL_MS
+      ? lastSyncAt + CATALOG_SYNC_INTERVAL_MS
+      : rawNextSyncAt;
   const agasobanuyeLastSyncAt = store.agasobanuyeSyncLastAt || agasobanuyeLastAtMemory || null;
-  const agasobanuyeNextSyncAt =
+  const rawAgaNextSyncAt =
     store.agasobanuyeSyncNextAt ||
     agasobanuyeNextAtMemory ||
     (agasobanuyeLastSyncAt
       ? agasobanuyeLastSyncAt + AGASOBANUYE_SYNC_INTERVAL_MS
       : Date.now() + AGASOBANUYE_SYNC_INTERVAL_MS);
+  const agasobanuyeNextSyncAt =
+    agasobanuyeLastSyncAt && rawAgaNextSyncAt > agasobanuyeLastSyncAt + AGASOBANUYE_SYNC_INTERVAL_MS
+      ? agasobanuyeLastSyncAt + AGASOBANUYE_SYNC_INTERVAL_MS
+      : rawAgaNextSyncAt;
 
   return {
-    intervalMinutes: 20,
+    intervalMinutes: 5,
     intervalMs: CATALOG_SYNC_INTERVAL_MS,
     agasobanuyeIntervalHours: Math.round((AGASOBANUYE_SYNC_INTERVAL_MS / 3_600_000) * 100) / 100,
     agasobanuyeLastSyncAt,
@@ -2429,7 +2441,7 @@ function scheduleNextCatalogRun(targetMs: number): void {
 
 export function startMediaCatalogScheduler(): void {
   if (schedulerHandle) return;
-  // Run initial non-blocking check right after boot, then continuously sync all media every 20 minutes every day.
+  // Run initial non-blocking check right after boot, then continuously sync all media every 5 minutes every day.
   void runMediaCatalogSync({ force: false })
     .then((res) => {
       const nextAt = res.status.nextSyncAt || Date.now() + CATALOG_SYNC_INTERVAL_MS;

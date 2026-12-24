@@ -208,8 +208,21 @@ export function resolveOriginalVideoMedia(input: {
  * instead of a generic placeholder SVG — while preserving real source URLs and Agasobanuye host rules.
  */
 export function upgradeMediaItemPoster(item: MediaItem): MediaItem {
-  const needsThumb = isGenericPlaceholderThumbnail(item.thumbnailUrl);
-  const needsUrl = !item.mediaUrl?.trim() && item.kind !== 'agasobanuye' && item.kind !== 'news';
+  const isOwnerOrUserUpload =
+    item.id.startsWith('qpk-') ||
+    item.id.startsWith('user-') ||
+    item.creatorId === 'qpk-owner';
+  const hasRealThumb = Boolean(item.thumbnailUrl?.trim() && !isGenericPlaceholderThumbnail(item.thumbnailUrl));
+  const needsThumb = !hasRealThumb;
+  const hasAnyLink = Boolean(
+    item.mediaUrl?.trim() || item.embedUrl?.trim() || item.externalUrl?.trim()
+  );
+  // NEVER inject a YouTube fallback video URL onto user/QPK uploads or items that already carry any link
+  const needsUrl =
+    !isOwnerOrUserUpload &&
+    !hasAnyLink &&
+    item.kind !== 'agasobanuye' &&
+    item.kind !== 'news';
   if (!needsThumb && !needsUrl) return item;
 
   const resolved = resolveOriginalVideoMedia({

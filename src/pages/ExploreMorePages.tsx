@@ -226,6 +226,8 @@ export function GamingPage({
               subtitle={activeGame.subtitle || activeGame.description}
               thumbnailUrl={activeGame.thumbnailUrl}
               mediaUrl={activeGame.mediaUrl}
+              embedUrlOverride={activeGame.embedUrl}
+              streamTypeOverride={activeGame.streamType}
               qualityBadge={activeGame.qualityBadge || '8K'}
               isPremium={isPremium}
               alwaysWatermark={isUploadedMedia(activeGame)}
@@ -778,6 +780,8 @@ export function SportsPage({ user, media = [], onShareItem, onNavigate }: Sports
                 subtitle={activeSportHighlight.description}
                 thumbnailUrl={activeSportHighlight.thumbnailUrl || SPORTS_STADIUM_IMG}
                 mediaUrl={activeSportHighlight.mediaUrl}
+                embedUrlOverride={activeSportHighlight.embedUrl}
+                streamTypeOverride={activeSportHighlight.streamType}
                 downloadUrl={activeSportHighlight.downloadUrl}
                 qualityBadge={activeSportHighlight.qualityBadge || 'LIVE HD'}
                 isPremium={isPremium}
